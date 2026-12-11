@@ -26,6 +26,7 @@ type Discovery string
 const (
 	DiscoveryBuiltin  Discovery = "builtin"
 	DiscoveryOverride Discovery = "override"
+	DiscoveryAuto     Discovery = "auto"
 	DiscoveryCustom   Discovery = "custom"
 )
 

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"skills-hub/internal/agentdirs"
 	"skills-hub/internal/platform"
 	"skills-hub/internal/skills"
 )
@@ -135,6 +136,7 @@ func (a *App) view(c *ui.Context) {
 	if !a.started {
 		a.started = true
 		a.reloadLocked()
+		a.autoDiscoverIfEmptyLocked(agentdirs.CurrentEnv())
 		a.themePreset = FindPreset(a.config.ThemePreset).ID
 		a.darkMode = a.config.ThemeDark
 		a.theme = BuildTheme(a.themePreset, a.darkMode)
@@ -159,6 +161,24 @@ func (a *App) view(c *ui.Context) {
 		a.theme = BuildTheme(a.themePreset, a.darkMode)
 	}
 	a.render(c)
+}
+
+func (a *App) autoDiscoverIfEmptyLocked(env agentdirs.Env) {
+	if a.svc == nil || len(a.config.Directories) > 0 {
+		return
+	}
+	if len(agentdirs.Defaults(a.config.Projects, env)) == 0 {
+		return
+	}
+	if err := a.svc.UpdateConfig(func(config *skills.Config) error {
+		if len(config.Directories) > 0 {
+			return nil
+		}
+		agentdirs.EnsureDefaults(config, config.Projects, env)
+		return nil
+	}); err == nil {
+		a.reloadLocked()
+	}
 }
 
 // applyThemeLocked switches the active solid color theme preset and/or mode,

@@ -743,10 +743,10 @@ func (a *App) renderDirectories(c *ui.Context) {
 				// Card 3: Agent Directories
 				Card(c, t).FillWidth().Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						SectionTitleWithDesc(c, t, "Agent 目录清单", "自动发现已支持 Agent 的用户/项目目录，或添加任意自定义路径")
+						SectionTitleWithDesc(c, t, "Agent 目录清单", "自动发现用户目录下的 Agent 点文件夹及已支持的项目目录，或添加任意自定义路径")
 						ui.Spacer(c).Grow(1)
-						if ShadButtonSm(c, t, "发现内置目录", "outline").Clicked() {
-							a.startTaskLocked("发现内置目录", func() error {
+						if ShadButtonSm(c, t, "自动发现目录", "outline").Clicked() {
+							a.startTaskLocked("自动发现目录", func() error {
 								return a.svc.UpdateConfig(func(config *skills.Config) error {
 									agentdirs.EnsureDefaults(config, config.Projects, agentdirs.CurrentEnv())
 									return nil
@@ -814,7 +814,7 @@ func (a *App) renderDirectories(c *ui.Context) {
 
 					DividerThemed(c, t)
 					if len(a.config.Directories) == 0 {
-						MutedText(c, t, "尚未登记 Agent 目录，可点击右上角“发现内置目录”自动识别。")
+						MutedText(c, t, "尚未登记 Agent 目录，可点击右上角“自动发现目录”自动识别。")
 					}
 					for _, directory := range a.config.Directories {
 						directory := directory

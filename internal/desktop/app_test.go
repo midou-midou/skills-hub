@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"skills-hub/internal/agentdirs"
 	"skills-hub/internal/skills"
 )
 
@@ -208,6 +209,59 @@ func TestThemePreferencePersistsInConfig(t *testing.T) {
 	}
 	if reloaded.ThemePreset != "sage" || !reloaded.ThemeDark {
 		t.Fatalf("expected sage+dark persisted, got preset=%q dark=%v", reloaded.ThemePreset, reloaded.ThemeDark)
+	}
+}
+
+func TestAutoDiscoverIfEmptyOnStartup(t *testing.T) {
+	t.Setenv("SKILLS_HUB_CONFIG_DIR", t.TempDir())
+	home := t.TempDir()
+	for _, sub := range []string{filepath.Join(".claude", "skills"), filepath.Join(".custombot", "skills")} {
+		if err := os.MkdirAll(filepath.Join(home, sub), 0755); err != nil {
+			t.Fatalf("mkdir %s: %v", sub, err)
+		}
+	}
+	svc, err := skills.Open(nil)
+	if err != nil {
+		t.Fatalf("open service: %v", err)
+	}
+	defer svc.Close()
+
+	app := &App{
+		svc:            svc,
+		installSkills:  map[string]bool{},
+		installTargets: map[string]bool{},
+	}
+	env := agentdirs.Env{GOOS: "linux", Home: home, Getenv: func(string) string { return "" }}
+
+	app.mu.Lock()
+	app.reloadLocked()
+	app.autoDiscoverIfEmptyLocked(env)
+	gotCount := len(app.config.Directories)
+	app.mu.Unlock()
+	if gotCount != 2 {
+		t.Fatalf("expected 2 auto-discovered directories, got %d", gotCount)
+	}
+
+	// Removing one directory leaves a non-empty list; a subsequent startup pass
+	// must not re-add the removed directory.
+	if err := svc.UpdateConfig(func(cfg *skills.Config) error {
+		for _, dir := range cfg.Directories {
+			if dir.Agent == "custombot" {
+				cfg.RemoveDirectory(dir.ID)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("remove directory: %v", err)
+	}
+
+	app.mu.Lock()
+	app.reloadLocked()
+	app.autoDiscoverIfEmptyLocked(env)
+	gotAfter := len(app.config.Directories)
+	app.mu.Unlock()
+	if gotAfter != 1 {
+		t.Fatalf("expected removed directory to stay removed when list is non-empty, got %d", gotAfter)
 	}
 }
 

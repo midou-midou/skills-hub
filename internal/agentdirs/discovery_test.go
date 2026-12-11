@@ -102,3 +102,75 @@ func TestScanReportsUnavailableDirectory(t *testing.T) {
 		t.Fatalf("missing directory should be reported unavailable")
 	}
 }
+
+func TestDefaultsDiscoverUserDotFolders(t *testing.T) {
+	home := t.TempDir()
+	for _, sub := range []string{
+		filepath.Join(".claude", "skills"),
+		filepath.Join(".cursor", "skills"),
+		filepath.Join(".gemini", "antigravity", "skills"),
+		filepath.Join(".codeium", "windsurf", "skills"),
+		filepath.Join(".myagent", "skills"),
+		filepath.Join(".ssh", "skills"),
+		filepath.Join(".skills-hub", "skills"),
+		filepath.Join(".cache", "skills"),
+		filepath.Join(".no-skills", "other"),
+		filepath.Join("not-a-dotdir", "skills"),
+	} {
+		if err := os.MkdirAll(filepath.Join(home, sub), 0755); err != nil {
+			t.Fatalf("mkdir %s: %v", sub, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, ".dotfile"), []byte("x"), 0644); err != nil {
+		t.Fatalf("write dotfile: %v", err)
+	}
+
+	env := Env{GOOS: "linux", Home: home, Getenv: func(string) string { return "" }}
+	dirs := Defaults(nil, env)
+
+	got := map[string]skills.Discovery{}
+	for _, dir := range dirs {
+		if _, dup := got[dir.Agent]; dup {
+			t.Fatalf("duplicate agent discovered: %s (%+v)", dir.Agent, dirs)
+		}
+		got[dir.Agent] = dir.Discovery
+	}
+
+	want := map[string]skills.Discovery{
+		"claude":      skills.DiscoveryBuiltin,
+		"cursor":      skills.DiscoveryBuiltin,
+		"antigravity": skills.DiscoveryBuiltin,
+		"windsurf":    skills.DiscoveryBuiltin,
+		"myagent":     skills.DiscoveryAuto,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("expected %d directories (%v), got %d (%v)", len(want), want, len(got), got)
+	}
+	for agent, wantDiscovery := range want {
+		if got[agent] != wantDiscovery {
+			t.Fatalf("agent %s: expected discovery %q, got %q", agent, wantDiscovery, got[agent])
+		}
+	}
+}
+
+func TestEnsureDefaultsSkipsRepoSourceOverlap(t *testing.T) {
+	home := t.TempDir()
+	repo := filepath.Join(home, ".agents", "skills")
+	other := filepath.Join(home, ".myagent", "skills")
+	for _, dir := range []string{repo, other} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	cfg := skills.DefaultConfig()
+	cfg.RepoSource = repo
+	env := Env{GOOS: "linux", Home: home, Getenv: func(string) string { return "" }}
+
+	added := EnsureDefaults(&cfg, nil, env)
+	if len(added) != 1 || added[0].Agent != "myagent" {
+		t.Fatalf("expected only myagent to be added, got %+v", added)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("config should remain valid: %v", err)
+	}
+}

@@ -38,6 +38,27 @@ func (e Env) home() string {
 	return os.Getenv("HOME")
 }
 
+func (e Env) homes() []string {
+	var list []string
+	add := func(path string) {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			return
+		}
+		for _, existing := range list {
+			if platform.SamePath(existing, path) {
+				return
+			}
+		}
+		list = append(list, path)
+	}
+	add(e.home())
+	if e.HomeAlt != "" {
+		add(e.HomeAlt)
+	}
+	return list
+}
+
 func (e Env) getenv(key string) string {
 	if e.Getenv == nil {
 		return os.Getenv(key)
@@ -53,8 +74,44 @@ type Rule struct {
 	ProjectSubpath string
 }
 
-// Rules is the built-in, verifiable list. Claude and Codex both publish an
-// environment override and a per-user default.
+// ignoredDotDirs lists non-agent dot folders in a user's home directory that
+// should never be auto-discovered as agent directories.
+var ignoredDotDirs = map[string]bool{
+	strings.ToLower(skills.MetadataDirName): true,
+	".config":                               true,
+	".cache":                                true,
+	".local":                                true,
+	".trash":                                true,
+	".git":                                  true,
+	".ssh":                                  true,
+	".gnupg":                                true,
+	".npm":                                  true,
+	".cargo":                                true,
+	".rustup":                               true,
+	".pyenv":                                true,
+	".nvm":                                  true,
+	".docker":                               true,
+	".kube":                                 true,
+	".m2":                                   true,
+	".gradle":                               true,
+	".android":                              true,
+	".cocoapods":                            true,
+	".pub-cache":                            true,
+	".spotlight-v100":                       true,
+	".fseventsd":                            true,
+}
+
+func homeDotRule(agent, dotDir string) Rule {
+	return Rule{
+		Agent: agent,
+		UserBase: func(e Env) string {
+			return filepath.Join(e.home(), dotDir)
+		},
+		ProjectSubpath: filepath.Join(dotDir, "skills"),
+	}
+}
+
+// Rules is the built-in, verifiable list of known agent directory conventions.
 func Rules() []Rule {
 	return []Rule{
 		{
@@ -78,7 +135,78 @@ func Rules() []Rule {
 			},
 			ProjectSubpath: filepath.Join(".codex", "skills"),
 		},
+		homeDotRule("cursor", ".cursor"),
+		homeDotRule("gemini", ".gemini"),
+		{
+			Agent: "antigravity",
+			UserBase: func(e Env) string {
+				return filepath.Join(e.home(), ".gemini", "antigravity")
+			},
+			ProjectSubpath: filepath.Join(".agent", "skills"),
+		},
+		homeDotRule("agents", ".agents"),
+		{
+			Agent: "windsurf",
+			UserBase: func(e Env) string {
+				return filepath.Join(e.home(), ".codeium", "windsurf")
+			},
+			ProjectSubpath: filepath.Join(".windsurf", "skills"),
+		},
+		{
+			Agent: "copilot",
+			UserBase: func(e Env) string {
+				return filepath.Join(e.home(), ".copilot")
+			},
+			ProjectSubpath: filepath.Join(".github", "skills"),
+		},
+		homeDotRule("opencode", ".opencode"),
+		homeDotRule("cline", ".cline"),
+		homeDotRule("roo", ".roo"),
+		homeDotRule("trae", ".trae"),
+		homeDotRule("kiro", ".kiro"),
+		homeDotRule("qwen", ".qwen"),
+		homeDotRule("continue", ".continue"),
+		homeDotRule("goose", ".goose"),
+		homeDotRule("augment", ".augment"),
+		homeDotRule("codebuddy", ".codebuddy"),
 	}
+}
+
+// DiscoverUserDotDirs scans top-level dot folders in the user's home directory
+// for any `.<name>/skills` subdirectories.
+func DiscoverUserDotDirs(env Env) []skills.AgentDirectory {
+	var found []skills.AgentDirectory
+	for _, home := range env.homes() {
+		entries, err := os.ReadDir(home)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if !strings.HasPrefix(name, ".") || len(name) <= 1 {
+				continue
+			}
+			if ignoredDotDirs[strings.ToLower(name)] {
+				continue
+			}
+			skillsPath := filepath.Join(home, name, "skills")
+			info, err := os.Stat(skillsPath)
+			if err != nil || !info.IsDir() {
+				continue
+			}
+			agent := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(name, ".")))
+			if agent == "" {
+				continue
+			}
+			found = append(found, skills.AgentDirectory{
+				Agent:     agent,
+				Scope:     skills.UserScope,
+				Path:      skillsPath,
+				Discovery: skills.DiscoveryAuto,
+			})
+		}
+	}
+	return found
 }
 
 // UserDirectory resolves the user-level skills directory for a rule, telling
@@ -103,8 +231,9 @@ func ProjectDirectory(rule Rule, projectPath string) string {
 	return filepath.Join(projectPath, rule.ProjectSubpath)
 }
 
-// Defaults returns the built-in directories that exist on this host, deduped by
-// real path and with project scope tied to registered projects.
+// Defaults returns the built-in and auto-discovered user dot-folder directories
+// that exist on this host, deduped by real path and with project scope tied to
+// registered projects.
 func Defaults(projects []skills.Project, env Env) []skills.AgentDirectory {
 	var found []skills.AgentDirectory
 	seen := map[string]bool{}
@@ -150,13 +279,37 @@ func Defaults(projects []skills.Project, env Env) []skills.AgentDirectory {
 			})
 		}
 	}
+	for _, dir := range DiscoverUserDotDirs(env) {
+		add(dir)
+	}
 	return found
 }
 
-// EnsureDefaults adds built-in directories missing from the configuration.
+func overlapsRepo(repoSource, targetPath string) bool {
+	if strings.TrimSpace(repoSource) == "" {
+		return false
+	}
+	left, right := filepath.Clean(repoSource), filepath.Clean(targetPath)
+	if resolved, err := platform.Resolve(repoSource); err == nil {
+		left = resolved
+	}
+	if resolved, err := platform.Resolve(targetPath); err == nil {
+		right = resolved
+	}
+	if strings.EqualFold(left, right) {
+		return true
+	}
+	return platform.Within(left, right) || platform.Within(right, left)
+}
+
+// EnsureDefaults adds built-in and auto-discovered directories missing from
+// the configuration, skipping any path that overlaps RepoSource.
 func EnsureDefaults(config *skills.Config, projects []skills.Project, env Env) []skills.AgentDirectory {
 	var added []skills.AgentDirectory
 	for _, dir := range Defaults(projects, env) {
+		if overlapsRepo(config.RepoSource, dir.Path) {
+			continue
+		}
 		exists := false
 		for _, existing := range config.Directories {
 			if platform.SamePath(existing.Path, dir.Path) &&
