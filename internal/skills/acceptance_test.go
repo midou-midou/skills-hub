@@ -10,9 +10,7 @@ import (
 
 func TestAcceptanceFourTargetsAndRestart(t *testing.T) {
 	svc := newTestService(t)
-	source := filepath.Join(t.TempDir(), "alpha")
-	writeSkill(t, source, "alpha", "acceptance", map[string]string{"notes.txt": "one"})
-	skill := mustImport(t, svc, source, "")
+	skill := mustAddRepoSkill(t, svc, "alpha", "acceptance", map[string]string{"notes.txt": "one"})
 	userOne := addTarget(t, svc, "claude-user")
 	userTwo := addTarget(t, svc, "codex-user")
 	_ = userOne
@@ -76,7 +74,7 @@ func TestAcceptanceFourTargetsAndRestart(t *testing.T) {
 			t.Fatalf("target %s did not see new content: %v %q", target.Path, err, data)
 		}
 	}
-	root := svc.Config().SyncRoot
+	root := svc.Config().RepoSource
 	if err := svc.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
@@ -86,8 +84,8 @@ func TestAcceptanceFourTargetsAndRestart(t *testing.T) {
 		t.Fatalf("reopen: %v", err)
 	}
 	defer reopened.Close()
-	if reopened.Config().SyncRoot != root {
-		t.Fatalf("sync root not restored")
+	if reopened.Config().RepoSource != root {
+		t.Fatalf("repo source not restored")
 	}
 	if len(reopened.Installations("")) != 4 {
 		t.Fatalf("installations not restored: %d", len(reopened.Installations("")))
@@ -114,7 +112,7 @@ func TestPerformanceFixture(t *testing.T) {
 		t.Skip("performance fixture is skipped in short mode")
 	}
 	svc := newTestService(t)
-	root := svc.Config().SyncRoot
+	root := svc.Config().RepoSource
 	payload := make([]byte, 100_000)
 	for index := 0; index < 100; index++ {
 		name := fmt.Sprintf("fixture-%03d", index)

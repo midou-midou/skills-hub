@@ -14,8 +14,8 @@ func (a *App) renderSync(c *ui.Context) {
 		ShadAlert(c, t, "配置无法读取", "无法执行同步。", "danger")
 		return
 	}
-	if a.config.SyncRoot == "" {
-		ShadAlert(c, t, "未配置同步根", "请先在“目录与项目”设置同步根目录。", "warning")
+	if a.config.RepoSource == "" {
+		ShadAlert(c, t, "未配置 Skills 仓库源", "请先在“目录与项目”设置 Skills 仓库源目录。", "warning")
 		return
 	}
 

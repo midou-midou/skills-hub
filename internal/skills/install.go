@@ -194,8 +194,8 @@ func (s *Service) installOne(store *Store, skill Skill, skillDir string, target 
 	kind, err := platform.StatKind(skillDir)
 	if err != nil || kind != platform.KindDir {
 		result.Status = StatusSourceUnavailable
-		result.Message = "同步根中的 Skill 目录不可用"
-		result.Recovery = "重新导入该 Skill 或检查同步根"
+		result.Message = "仓库源中的 Skill 目录不可用"
+		result.Recovery = "检查仓库源目录后刷新重试"
 		return result
 	}
 	if err := platform.EnsureWithin(store.Root(), skillDir); err != nil {

@@ -26,11 +26,13 @@ func (a *App) renderLibrary(c *ui.Context) {
 
 	ready := a.svc.HasStore()
 	ui.Column(c).Grow(1).FillHeight().Gap(SpacingL).Children(func() {
-		PageHeader(c, t, "技能库", "集中管理本地 Skills，查看来源、版本摘要与各 Agent 安装状态", func() {
-			if ShadButtonIcon(c, t, iconDownload, "发现与导入", "outline").Clicked() {
-				a.tab = 1
-			}
+		PageHeader(c, t, "技能库", "直接管理 Skills 仓库源中的全部 Skills，查看版本摘要与各 Agent 链接状态", func() {
 			if ready {
+				if ShadButtonIcon(c, t, iconSync, "刷新仓库", "outline").Clicked() {
+					a.startJobLocked("刷新仓库源", func() ([]skills.Result, error) {
+						return a.svc.RefreshRepo()
+					}, func() { a.checks = a.svc.Check(nil, nil) })
+				}
 				if ShadButtonIcon(c, t, iconPlus, "新建 Skill", "primary").Clicked() {
 					a.beginCreateLocked()
 				}
@@ -67,7 +69,7 @@ func (a *App) renderLibrary(c *ui.Context) {
 			StatCard(c, t, "需要处理", fmt.Sprint(issues), "冲突、断链或权限异常", issueDot)
 		})
 
-		// Sync root callout bar
+		// Skills repository source callout bar
 		ui.Row(c).
 			FillWidth().
 			PaddingX(14).
@@ -80,8 +82,8 @@ func (a *App) renderLibrary(c *ui.Context) {
 			Children(func() {
 				ui.Box(c).Width(3).Height(18).Radius(RadiusFull).Background(t.Accent)
 				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					ui.Text(c, "当前同步根目录").FontSize(FontSizeXS).FontWeight(600).TextColor(t.TextMuted)
-					rootText := valueOr(a.config.SyncRoot, "尚未配置同步根目录，请先设置后再导入或创建 Skill")
+					ui.Text(c, "当前 Skills 仓库源").FontSize(FontSizeXS).FontWeight(600).TextColor(t.TextMuted)
+					rootText := valueOr(a.config.RepoSource, "尚未配置 Skills 仓库源，请先指定本地仓库目录")
 					ui.Text(c, rootText).FontSize(FontSizeS).TextColor(t.Text).Ellipsis(rootText)
 				})
 				if ready {
@@ -97,8 +99,8 @@ func (a *App) renderLibrary(c *ui.Context) {
 					if ShadButtonSm(c, t, "立即同步", "primary").Clicked() {
 						a.syncAllLocked()
 					}
-				} else if ShadButtonSm(c, t, "前往目录设置", "primary").Clicked() {
-					a.tab = 4
+				} else if ShadButtonSm(c, t, "前往仓库源设置", "primary").Clicked() {
+					a.tab = 3
 				}
 			})
 
@@ -152,7 +154,7 @@ func (a *App) renderLibrary(c *ui.Context) {
 						filtered := a.filteredLocked()
 						if len(filtered) == 0 {
 							title := "暂无 Skill"
-							desc := "点击右上角“发现与导入”扫描本机目录，或“新建 Skill”直接创建。"
+							desc := "在“目录与项目”设置 Skills 仓库源后将自动加载，或点击右上角“新建 Skill”直接创建。"
 							if len(a.skills) > 0 {
 								title = "没有匹配的 Skill"
 								desc = "请尝试调整搜索关键词或筛选条件。"
@@ -232,7 +234,7 @@ func (a *App) renderSkillRow(c *ui.Context, skill skills.Skill) {
 			if ShadButtonSm(c, t, "安装", "secondary").Clicked() {
 				a.installSkills = map[string]bool{skill.ID: true}
 				a.refreshInstallPreviewLocked()
-				a.tab = 2
+				a.tab = 1
 			}
 		})
 	})
@@ -401,7 +403,7 @@ func (a *App) renderDetail(c *ui.Context) {
 							a.installSkills = map[string]bool{skill.ID: true}
 							a.refreshInstallPreviewLocked()
 							a.detailOpen = false
-							a.tab = 2
+							a.tab = 1
 						}
 						if ShadButtonSm(c, t, "改名", "outline").Clicked() {
 							a.renameOpen = true
@@ -480,7 +482,7 @@ func (a *App) renderDetail(c *ui.Context) {
 
 				// Installation targets card
 				Card(c, t).FillWidth().Children(func() {
-					SectionTitleWithDesc(c, t, "受管安装状态", "仅卸载当前目标的受管链接，不影响同步目录与其他 Agent")
+					SectionTitleWithDesc(c, t, "受管安装状态", "仅卸载当前目标的受管链接，不影响仓库源与其他 Agent")
 					DividerThemed(c, t)
 					records := a.installationsForLocked(skill.ID)
 					if len(records) == 0 {
@@ -648,143 +650,7 @@ func (a *App) pickAttachment(skillID string) {
 	a.invalidate()
 }
 
-// renderDiscover renders Tab 1: Discover & Import from local folders or Agent directories.
-func (a *App) renderDiscover(c *ui.Context) {
-	t := a.theme
-	if a.svc == nil {
-		ShadAlert(c, t, "配置无法读取", "无法扫描与导入 Skills。", "danger")
-		return
-	}
-
-	ui.Column(c).Grow(1).FillHeight().Gap(SpacingL).Children(func() {
-		PageHeader(c, t, "发现与导入", "扫描本机已登记 Agent 目录或选择任意本地目录，校验并导入完整 Skill", func() {
-			if ShadButton(c, t, "管理 Agent 目录", "outline").Clicked() {
-				a.tab = 4
-			}
-			if ShadButtonIcon(c, t, iconDiscover, "扫描已配置目录", "primary").Clicked() {
-				a.scanDirectoriesLocked()
-			}
-		})
-
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Gap(SpacingL).Children(func() {
-				// Local source card
-				Card(c, t).FillWidth().Children(func() {
-					SectionTitleWithDesc(c, t, "从本地目录导入", "选择单个 Skill 目录或其父目录，保留 SKILL.md 及所有附件")
-					ui.Row(c).FillWidth().Gap(SpacingS).AlignItems(ui.Center).Children(func() {
-						ui.TextInput(c, &a.importPath).Grow(1).Placeholder("输入 Skill 目录或其父目录路径")
-						if ShadButton(c, t, "浏览", "outline").Clicked() {
-							a.browseIntoLocked(&a.importPath, "选择导入来源")
-						}
-						if ShadButton(c, t, "扫描来源", "primary").Clicked() {
-							a.scanSourceLocked(a.importPath)
-						}
-					})
-				})
-
-				// Scan results card
-				Card(c, t).FillWidth().Children(func() {
-					var entries []agentdirs.SkillEntry
-					for _, dir := range a.scan.Directories {
-						if dir.Available {
-							entries = append(entries, dir.Skills...)
-						}
-					}
-
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						SectionTitleWithDesc(c, t, "已配置 Agent 目录扫描结果", "展示发现的 Skills、来源路径、只读/可访问状态及跳过原因")
-						ui.Spacer(c).Grow(1)
-						if len(entries) > 0 {
-							if ShadButton(c, t, fmt.Sprintf("导入扫描到的 %d 个 Skill", len(entries)), "primary").Clicked() {
-								a.openImportLocked(entries)
-							}
-						}
-					})
-					DividerThemed(c, t)
-
-					if !a.scanned {
-						EmptyState(c, t, "尚未执行扫描", "点击右上角“扫描已配置目录”发现本机 Agent 与项目中的 Skills。")
-						return
-					}
-					if len(a.scan.Directories) == 0 {
-						EmptyState(c, t, "暂无已登记的 Agent 目录", "请前往“目录与项目”发现内置目录或添加自定义路径。")
-						return
-					}
-
-					for _, directory := range a.scan.Directories {
-						directory := directory
-						Panel(c, t).FillWidth().Children(func() {
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(SpacingS).Children(func() {
-								ui.Text(c, directory.Directory.Agent).FontSize(FontSizeM).FontWeight(600).TextColor(t.Text)
-								OutlineTag(c, t, scopeText(directory.Directory.Scope))
-								MutedText(c, t, directory.Path).Grow(1).Ellipsis(directory.Path)
-								if directory.Available {
-									StatusBadge(c, t, fmt.Sprintf("%d 个 Skill", len(directory.Skills)), "success")
-								} else {
-									StatusBadge(c, t, "不可访问", "danger")
-								}
-							})
-
-							if !directory.Available {
-								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(SpacingS).Children(func() {
-									ui.Text(c, "原因："+directory.Error).FontSize(FontSizeS).TextColor(t.Warning).Grow(1)
-									if ShadButtonSm(c, t, "授权并重试此目录", "outline").Clicked() {
-										dir := directory.Directory
-										a.startJobLocked("重试扫描", func() ([]skills.Result, error) {
-											if err := a.svc.Approve(platform.ActionScan, dir.Path, "", "重试扫描目录"); err != nil {
-												return []skills.Result{{Action: "scan", Path: dir.Path, Status: skills.StatusForError(err), Message: err.Error()}}, nil
-											}
-											report := agentdirs.ScanDirectory(dir)
-											a.mu.Lock()
-											for i := range a.scan.Directories {
-												if a.scan.Directories[i].Directory.ID == dir.ID {
-													a.scan.Directories[i] = report
-												}
-											}
-											a.mu.Unlock()
-											status := skills.StatusOK
-											message := fmt.Sprintf("%d 个 Skill", len(report.Skills))
-											if !report.Available {
-												status = skills.StatusPermissionDenied
-												message = report.Error
-											}
-											return []skills.Result{{Action: "scan", Path: dir.Path, Status: status, Message: message}}, nil
-										}, nil)
-									}
-								})
-								return
-							}
-
-							for _, item := range directory.Skills {
-								ui.Row(c).
-									FillWidth().
-									Background(t.Card).
-									Border(1, t.Border).
-									Radius(RadiusS).
-									PaddingX(10).
-									PaddingY(6).
-									Gap(SpacingS).
-									AlignItems(ui.Center).
-									Children(func() {
-										ui.Text(c, item.Name).FontSize(FontSizeS).FontWeight(500).TextColor(t.Text)
-										if item.ReadOnly {
-											OutlineTag(c, t, "只读")
-										}
-										MutedText(c, t, item.Description).Grow(1).Ellipsis(item.Description)
-									})
-							}
-							for _, skipped := range directory.Skipped {
-								SubtleText(c, t, "已跳过 "+skipped.Path+" · "+skipped.Reason)
-							}
-						})
-					}
-				})
-			})
-		})
-	})
-}
-
-// renderDirectories renders Tab 4: Sync Root, Projects, and Agent Directories.
+// renderDirectories renders Tab 3: Skills Repository Source, Projects, and Agent Directories.
 func (a *App) renderDirectories(c *ui.Context) {
 	t := a.theme
 	if a.svc == nil {
@@ -793,32 +659,35 @@ func (a *App) renderDirectories(c *ui.Context) {
 	}
 
 	ui.Column(c).Grow(1).FillHeight().Gap(SpacingL).Children(func() {
-		PageHeader(c, t, "目录与项目", "配置统一同步根目录、注册项目路径并管理所有内置及自定义 Agent 目录", nil)
+		PageHeader(c, t, "目录与项目", "配置 Skills 仓库源、注册项目路径并管理所有内置及自定义 Agent 目录", nil)
 
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Gap(SpacingL).Children(func() {
-				// Card 1: Sync Root
+				// Card 1: Skills Repository Source
 				Card(c, t).FillWidth().Children(func() {
-					SectionTitleWithDesc(c, t, "同步根目录", "保存受管 Skill 内容、本地版本文件与恢复记录；变更时将先预览链接迁移影响")
+					SectionTitleWithDesc(c, t, "Skills 仓库源", "直接指定本地已有的 Skills 仓库目录作为唯一源头，直接建软链分发到各 Agent 目录，无需额外本地同步根或导入复制")
 					ui.Row(c).FillWidth().Gap(SpacingS).AlignItems(ui.Center).Children(func() {
-						ui.TextInput(c, &a.syncRootInput).Grow(1).Placeholder(`例如 C:\Users\me\skills-repo`)
+						ui.TextInput(c, &a.repoSourceInput).Grow(1).Placeholder(`例如 /Users/me/skills-repo`)
 						if ShadButton(c, t, "浏览", "outline").Clicked() {
-							a.browseIntoLocked(&a.syncRootInput, "选择同步根")
+							a.browseIntoLocked(&a.repoSourceInput, "选择 Skills 仓库源目录")
 						}
-						if a.config.SyncRoot == "" {
-							if ShadButton(c, t, "设为同步根", "primary").Clicked() {
-								path := a.syncRootInput
-								a.startTaskLocked("设置同步根", func() error {
-									return a.svc.SetSyncRoot(path)
-								}, nil)
+						if a.config.RepoSource == "" {
+							if ShadButton(c, t, "设为仓库源", "primary").Clicked() {
+								path := a.repoSourceInput
+								a.startTaskLocked("设置 Skills 仓库源", func() error {
+									return a.svc.SetRepoSource(path)
+								}, func() { a.checks = a.svc.Check(nil, nil) })
 							}
-						} else if platform.SamePath(a.config.SyncRoot, a.syncRootInput) {
+						} else if platform.SamePath(a.config.RepoSource, a.repoSourceInput) {
 							StatusBadge(c, t, "当前生效", "success")
-						} else if ShadButton(c, t, "预览迁移", "primary").Clicked() {
-							a.previewMigrationLocked(a.syncRootInput)
+						} else if ShadButton(c, t, "切换仓库源", "primary").Clicked() {
+							path := a.repoSourceInput
+							a.startTaskLocked("切换 Skills 仓库源", func() error {
+								return a.svc.SetRepoSource(path)
+							}, func() { a.checks = a.svc.Check(nil, nil) })
 						}
 					})
-					SubtleText(c, t, "当前路径："+valueOr(a.config.SyncRoot, "未设置"))
+					SubtleText(c, t, "当前仓库源："+valueOr(a.config.RepoSource, "未设置"))
 				})
 
 				// Card 2: Projects
@@ -883,10 +752,6 @@ func (a *App) renderDirectories(c *ui.Context) {
 									return nil
 								})
 							}, nil)
-						}
-						if ShadButtonSm(c, t, "扫描全部", "primary").Clicked() {
-							a.scanDirectoriesLocked()
-							a.tab = 1
 						}
 					})
 
@@ -953,14 +818,6 @@ func (a *App) renderDirectories(c *ui.Context) {
 					}
 					for _, directory := range a.config.Directories {
 						directory := directory
-						statusLabel := "可用"
-						statusVariant := "success"
-						for _, report := range a.scan.Directories {
-							if report.Directory.ID == directory.ID && !report.Available {
-								statusLabel = "不可访问"
-								statusVariant = "danger"
-							}
-						}
 						ui.Row(c).
 							FillWidth().
 							Background(t.Card2).
@@ -974,7 +831,7 @@ func (a *App) renderDirectories(c *ui.Context) {
 								ui.Text(c, directory.Agent).FontSize(FontSizeS).FontWeight(600).TextColor(t.Text).Width(96)
 								OutlineTag(c, t, scopeText(directory.Scope))
 								MutedText(c, t, directory.Path).Grow(1).Ellipsis(directory.Path)
-								StatusBadge(c, t, statusLabel, statusVariant)
+								StatusBadge(c, t, "可用", "success")
 								if ShadButtonSm(c, t, "移除", "ghost").Clicked() {
 									id := directory.ID
 									a.startTaskLocked("移除目录", func() error {
@@ -988,208 +845,6 @@ func (a *App) renderDirectories(c *ui.Context) {
 					}
 				})
 			})
-		})
-	})
-}
-
-func (a *App) scanSourceLocked(path string) {
-	a.startTaskLocked("扫描来源", func() error {
-		entries, skipped, err := agentdirs.ScanSource(path)
-		if err != nil {
-			return err
-		}
-		a.mu.Lock()
-		a.importEntries = entries
-		a.importChecked = map[string]bool{}
-		a.importNames = map[string]string{}
-		for _, entry := range entries {
-			a.importChecked[entry.Dir] = true
-			a.importNames[entry.Dir] = entry.Name
-		}
-		a.importOpen = true
-		a.importMessage = ""
-		a.scan = agentdirs.Report{}
-		for _, skip := range skipped {
-			a.importMessage += skip.Path + "：" + skip.Reason + "\n"
-		}
-		a.mu.Unlock()
-		return nil
-	}, nil)
-}
-
-func (a *App) openImportLocked(entries []agentdirs.SkillEntry) {
-	a.importEntries = entries
-	a.importChecked = map[string]bool{}
-	a.importNames = map[string]string{}
-	for _, entry := range entries {
-		a.importChecked[entry.Dir] = true
-		a.importNames[entry.Dir] = entry.Name
-	}
-	a.importOpen = true
-	a.importReplace = false
-	a.importMessage = ""
-}
-
-func (a *App) renderImportModal(c *ui.Context) {
-	if !a.importOpen {
-		return
-	}
-	t := a.theme
-	ShadDialog(c, t, &a.importOpen, 700, func() {
-		SectionTitleWithDesc(c, t, "导入 Skill 到同步目录", "导入将复制完整目录（含 SKILL.md 与附件）；同名冲突时可在此改名或勾选覆盖。")
-
-		Panel(c, t).FillWidth().MaxHeight(340).Children(func() {
-			ui.Scroll(c).Height(310).FillWidth().Children(func() {
-				ui.Column(c).FillWidth().Gap(SpacingS).Children(func() {
-					for index := range a.importEntries {
-						entry := a.importEntries[index]
-						checked := a.importChecked[entry.Dir]
-						name := a.importNames[entry.Dir]
-						ui.Row(c).
-							FillWidth().
-							Background(t.Card).
-							Border(1, t.Border).
-							Radius(RadiusM).
-							PaddingX(10).
-							PaddingY(7).
-							Gap(SpacingS).
-							AlignItems(ui.Center).
-							Children(func() {
-								ui.Checkbox(c, &checked, entry.Name)
-								a.importChecked[entry.Dir] = checked
-								ui.TextInput(c, &name).Width(170)
-								a.importNames[entry.Dir] = name
-								SubtleText(c, t, entry.Dir).Grow(1).Ellipsis(entry.Dir)
-							})
-					}
-				})
-			})
-		})
-
-		ui.Checkbox(c, &a.importReplace, "确认覆盖同名 Skill")
-		if a.importMessage != "" {
-			ShadAlert(c, t, "", a.importMessage, "warning")
-		}
-
-		ui.Row(c).FillWidth().Gap(SpacingS).Children(func() {
-			ui.Spacer(c).Grow(1)
-			if ShadButton(c, t, "取消", "outline").Clicked() {
-				a.importOpen = false
-			}
-			if ShadButton(c, t, "导入选中", "primary").Clicked() {
-				a.executeImportLocked()
-			}
-		})
-	})
-}
-
-func (a *App) executeImportLocked() {
-	replace := a.importReplace
-	var selected []struct {
-		entry agentdirs.SkillEntry
-		name  string
-	}
-	for _, entry := range a.importEntries {
-		if !a.importChecked[entry.Dir] {
-			continue
-		}
-		selected = append(selected, struct {
-			entry agentdirs.SkillEntry
-			name  string
-		}{entry: entry, name: a.importNames[entry.Dir]})
-	}
-	if len(selected) == 0 {
-		a.importMessage = "请选择至少一个 Skill"
-		return
-	}
-	a.startJobLocked("导入", func() ([]skills.Result, error) {
-		var results []skills.Result
-		for _, item := range selected {
-			_, err := a.svc.Import(skills.ImportSource{
-				Dir: item.entry.Dir, Name: item.entry.Name, Description: item.entry.Description, Label: item.entry.Agent,
-			}, skills.ImportOptions{Name: item.name, Replace: replace})
-			result := skills.Result{Action: "import", SkillName: item.entry.Name, Path: item.entry.Dir, Status: skills.StatusOK}
-			if err != nil {
-				result.Status = skills.StatusForError(err)
-				result.Message = err.Error()
-				result.Recovery = "改名或勾选覆盖后重试"
-			} else {
-				result.Message = "已导入"
-			}
-			results = append(results, result)
-		}
-		return results, nil
-	}, func() {
-		a.loadDetailLocked()
-	})
-	a.importOpen = false
-}
-
-func (a *App) previewMigrationLocked(newRoot string) {
-	a.migration = skills.MigrationPreview{}
-	a.migrateMessage = ""
-	preview, err := a.svc.PreviewMigration(newRoot)
-	if err != nil {
-		a.migrateMessage = err.Error()
-	} else {
-		a.migration = preview
-	}
-	a.migrateRoot = newRoot
-	a.migrateOpen = true
-}
-
-func (a *App) renderMigrateModal(c *ui.Context) {
-	if !a.migrateOpen {
-		return
-	}
-	t := a.theme
-	ShadDialog(c, t, &a.migrateOpen, 720, func() {
-		SectionTitleWithDesc(c, t, "迁移同步根目录", a.migration.OldRoot+"  →  "+a.migration.NewRoot)
-
-		if len(a.migration.Conflicts) > 0 {
-			for _, conflict := range a.migration.Conflicts {
-				ShadAlert(c, t, "迁移冲突", conflict, "danger")
-			}
-		}
-
-		ui.Row(c).Gap(SpacingS).AlignItems(ui.Center).Children(func() {
-			OutlineTag(c, t, fmt.Sprintf("%d 个 Skill", len(a.migration.Skills)))
-			OutlineTag(c, t, fmt.Sprintf("%d 个受影响链接", len(a.migration.Links)))
-		})
-
-		Panel(c, t).FillWidth().MaxHeight(280).Children(func() {
-			ui.Scroll(c).Height(250).FillWidth().Children(func() {
-				ui.Column(c).FillWidth().Gap(6).Children(func() {
-					if len(a.migration.Links) == 0 {
-						MutedText(c, t, "无受影响的受管链接。")
-					}
-					for _, link := range a.migration.Links {
-						line := joinNonEmpty(link.SkillID, link.LinkPath, string(link.State))
-						if link.Conflict {
-							line += " · 冲突：" + link.Message
-						}
-						ui.Text(c, line).FontSize(FontSizeS).TextColor(t.Text)
-					}
-				})
-			})
-		})
-
-		if a.migrateMessage != "" {
-			ShadAlert(c, t, "", a.migrateMessage, "warning")
-		}
-
-		ui.Row(c).FillWidth().Gap(SpacingS).Children(func() {
-			ui.Spacer(c).Grow(1)
-			if ShadButton(c, t, "取消", "outline").Clicked() {
-				a.migrateOpen = false
-			}
-			if ShadButton(c, t, "开始迁移", "primary").Clicked() {
-				root := a.migrateRoot
-				a.startJobLocked("迁移同步根", func() ([]skills.Result, error) {
-					return a.svc.Migrate(root), nil
-				}, nil)
-				a.migrateOpen = false
-			}
 		})
 	})
 }
@@ -1285,28 +940,4 @@ func shortMD5(value string) string {
 		return value[:12]
 	}
 	return value
-}
-
-func (a *App) scanDirectoriesLocked() {
-	directories := a.config.Directories
-	a.startJobLocked("扫描目录", func() ([]skills.Result, error) {
-		report := agentdirs.Scan(directories)
-		a.mu.Lock()
-		a.scan = report
-		a.scanned = true
-		a.mu.Unlock()
-		var results []skills.Result
-		for _, directory := range report.Directories {
-			status := skills.StatusOK
-			message := fmt.Sprintf("%d 个 Skill", len(directory.Skills))
-			if !directory.Available {
-				status = skills.StatusPermissionDenied
-				message = directory.Error
-			}
-			results = append(results, skills.Result{
-				Action: "scan", Path: directory.Path, Status: status, Message: message,
-			})
-		}
-		return results, nil
-	}, nil)
 }

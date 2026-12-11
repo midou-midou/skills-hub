@@ -68,14 +68,14 @@ func (c Config) Validate() error {
 	if c.FormatVersion != FormatVersion {
 		return fmt.Errorf("unsupported config version %d", c.FormatVersion)
 	}
-	if c.SyncRoot != "" {
-		absolute, err := platform.CleanAbsolute(c.SyncRoot)
+	if c.RepoSource != "" {
+		absolute, err := platform.CleanAbsolute(c.RepoSource)
 		if err != nil {
 			return err
 		}
 		for _, dir := range c.Directories {
 			if overlaps(absolute, dir.Path) {
-				return fmt.Errorf("sync root and target overlap: %s", dir.Path)
+				return fmt.Errorf("skills repository source and target overlap: %s", dir.Path)
 			}
 		}
 	}

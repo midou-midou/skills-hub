@@ -50,14 +50,14 @@ type AgentDirectory struct {
 // Config is the persisted application configuration.
 type Config struct {
 	FormatVersion int              `json:"formatVersion"`
-	SyncRoot      string           `json:"syncRoot"`
+	RepoSource    string           `json:"repoSource"`
 	Directories   []AgentDirectory `json:"directories"`
 	Projects      []Project        `json:"projects"`
 	ThemePreset   string           `json:"themePreset,omitempty"`
 	ThemeDark     bool             `json:"themeDark,omitempty"`
 }
 
-// Skill is a managed skill inside the sync root.
+// Skill is a managed skill inside the skills repository source.
 type Skill struct {
 	ID           string    `json:"id"`
 	Name         string    `json:"name"`
@@ -141,7 +141,7 @@ type Operation struct {
 // State is the persisted version file.
 type State struct {
 	FormatVersion int            `json:"formatVersion"`
-	SyncRoot      string         `json:"syncRoot,omitempty"`
+	RepoSource    string         `json:"repoSource,omitempty"`
 	Skills        []Skill        `json:"skills"`
 	Versions      []Version      `json:"versions"`
 	Installations []Installation `json:"installations"`
@@ -190,7 +190,7 @@ var (
 	ErrNotFound          = errors.New("not found")
 	ErrNotManaged        = errors.New("target is not a managed link")
 	ErrSourceUnavailable = errors.New("source unavailable")
-	ErrNoSyncRoot        = errors.New("no sync root configured")
+	ErrNoRepoSource      = errors.New("no skills repository source configured")
 	ErrVersionConflict   = errors.New("skill changed since it was opened")
 	ErrRecoveryRequired  = errors.New("version file needs rebuilding")
 )

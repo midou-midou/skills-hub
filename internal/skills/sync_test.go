@@ -8,9 +8,7 @@ import (
 
 func TestSyncTracksRevisionsAndTargets(t *testing.T) {
 	svc := newTestService(t)
-	source := filepath.Join(t.TempDir(), "alpha")
-	writeSkill(t, source, "alpha", "", map[string]string{"notes.txt": "one"})
-	skill := mustImport(t, svc, source, "")
+	skill := mustAddRepoSkill(t, svc, "alpha", "", map[string]string{"notes.txt": "one"})
 	target := addTarget(t, svc, "agent-a")
 	if results := svc.Install(InstallOptions{SkillIDs: []string{skill.ID}, TargetIDs: []string{target.ID}}); results[0].Status != StatusOK {
 		t.Fatalf("install failed: %s", results[0].Status)
@@ -51,9 +49,7 @@ func TestSyncTracksRevisionsAndTargets(t *testing.T) {
 
 func TestSyncDoesNotAdvanceTimeWhenTargetFails(t *testing.T) {
 	svc := newTestService(t)
-	source := filepath.Join(t.TempDir(), "alpha")
-	writeSkill(t, source, "alpha", "", map[string]string{"notes.txt": "one"})
-	skill := mustImport(t, svc, source, "")
+	skill := mustAddRepoSkill(t, svc, "alpha", "", map[string]string{"notes.txt": "one"})
 	target := addTarget(t, svc, "agent-a")
 	link := filepath.Join(target.Path, "alpha")
 	if results := svc.Install(InstallOptions{SkillIDs: []string{skill.ID}, TargetIDs: []string{target.ID}}); results[0].Status != StatusOK {
@@ -86,9 +82,7 @@ func TestSyncDoesNotAdvanceTimeWhenTargetFails(t *testing.T) {
 
 func TestCheckReportsMissingManagedLink(t *testing.T) {
 	svc := newTestService(t)
-	source := filepath.Join(t.TempDir(), "alpha")
-	writeSkill(t, source, "alpha", "", nil)
-	skill := mustImport(t, svc, source, "")
+	skill := mustAddRepoSkill(t, svc, "alpha", "", nil)
 	target := addTarget(t, svc, "agent-a")
 	link := filepath.Join(target.Path, "alpha")
 	if results := svc.Install(InstallOptions{SkillIDs: []string{skill.ID}, TargetIDs: []string{target.ID}}); results[0].Status != StatusOK {

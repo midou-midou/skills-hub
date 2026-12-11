@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
+	"time"
 
 	"skills-hub/internal/platform"
 )
@@ -35,12 +38,15 @@ func Open(auth platform.Authorizer) (*Service, error) {
 		return nil, err
 	}
 	svc := &Service{config: config, auth: auth, configPath: path}
-	if config.SyncRoot != "" {
-		store, err := OpenStore(config.SyncRoot)
+	if config.RepoSource != "" {
+		store, err := OpenStore(config.RepoSource)
 		if err != nil {
 			svc.storeErr = err
 		} else {
 			svc.store = store
+			if !store.Recovered {
+				_, _ = svc.RefreshRepo()
+			}
 		}
 	}
 	return svc, nil
@@ -97,7 +103,7 @@ func (s *Service) Store() (*Store, error) {
 		if s.storeErr != nil {
 			return nil, s.storeErr
 		}
-		return nil, ErrNoSyncRoot
+		return nil, ErrNoRepoSource
 	}
 	return s.store, nil
 }
@@ -126,20 +132,19 @@ func (s *Service) UpdateConfig(fn func(*Config) error) error {
 	return nil
 }
 
-// SetSyncRoot creates the root, opens it and records it. Changing an open root
-// must go through Migrate so links and records move together.
-func (s *Service) SetSyncRoot(root string) error {
+// SetRepoSource opens the given local skills repository directory, saves it as
+// the active repository source, and indexes its skills directly without copying
+// or migrating into a separate local sync root.
+func (s *Service) SetRepoSource(root string) error {
 	absolute, err := platform.CleanAbsolute(root)
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.store != nil && platform.SamePath(s.store.Root(), absolute) {
-		return nil
-	}
-	if s.store != nil && !platform.SamePath(s.store.Root(), absolute) {
-		return errors.New("change the sync root through migration so links are preserved")
+		s.mu.Unlock()
+		_, err := s.RefreshRepo()
+		return err
 	}
 	for _, dir := range s.config.Directories {
 		left, err := platform.Resolve(absolute)
@@ -151,29 +156,179 @@ func (s *Service) SetSyncRoot(root string) error {
 			continue
 		}
 		if platform.Within(left, right) || platform.Within(right, left) || platform.SamePath(left, right) {
-			return fmt.Errorf("sync root and target overlap: %s", dir.Path)
+			s.mu.Unlock()
+			return fmt.Errorf("skills repository source and target overlap: %s", dir.Path)
 		}
 	}
 	if err := os.MkdirAll(absolute, 0700); err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	store, err := OpenStore(absolute)
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	next := s.config
-	next.SyncRoot = absolute
+	next.RepoSource = absolute
 	if err := SaveConfig(next); err != nil {
 		store.Close()
+		s.mu.Unlock()
 		return err
 	}
 	if s.store != nil {
-		s.store.Close()
+		_ = s.store.Close()
 	}
 	s.store = store
 	s.storeErr = nil
 	s.config = next
+	s.mu.Unlock()
+	if !store.Recovered {
+		_, _ = s.RefreshRepo()
+	}
 	return nil
+}
+
+// RefreshRepo scans the configured skills repository directory directly and
+// reconciles the skill index and any existing managed links pointing into it.
+func (s *Service) RefreshRepo() ([]Result, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	store, err := s.Store()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(store.Root())
+	if err != nil {
+		return nil, err
+	}
+	snapshot := store.Snapshot()
+	existingByRel := map[string]Skill{}
+	for _, item := range snapshot.Skills {
+		existingByRel[item.RelativePath] = item
+	}
+	installedSkills := map[string]bool{}
+	existingInstalls := map[string]bool{}
+	for _, inst := range snapshot.Installations {
+		installedSkills[inst.SkillID] = true
+		existingInstalls[inst.SkillID+"|"+inst.TargetID] = true
+	}
+
+	var results []Result
+	var nextSkills []Skill
+	seenRel := map[string]bool{}
+	now := time.Now().UTC()
+
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() || strings.HasPrefix(name, ".") {
+			continue
+		}
+		dir := filepath.Join(store.Root(), name)
+		if err := ValidateSkillDir(dir); err != nil {
+			continue
+		}
+		metaName, description, _, _ := ReadSkillMetadata(dir)
+		displayName := name
+		if metaName != "" && ValidateName(metaName) == nil {
+			displayName = metaName
+		}
+		seenRel[name] = true
+		if prev, ok := existingByRel[name]; ok {
+			prev.Name = displayName
+			prev.Description = description
+			if prev.Source == "" {
+				prev.Source = dir
+			}
+			nextSkills = append(nextSkills, prev)
+			continue
+		}
+		skill := Skill{
+			ID:           SkillID(dir),
+			Name:         displayName,
+			Description:  description,
+			Source:       dir,
+			RelativePath: name,
+			CreatedAt:    now,
+		}
+		nextSkills = append(nextSkills, skill)
+		results = append(results, Result{
+			Action: "refresh", SkillID: skill.ID, SkillName: skill.Name,
+			Path: dir, Status: StatusOK, Message: "已从仓库源加载",
+		})
+	}
+
+	// Keep missing skills only if they still have recorded installations so Check
+	// can report them for recovery instead of silently dropping link records.
+	for _, prev := range snapshot.Skills {
+		if !seenRel[prev.RelativePath] && installedSkills[prev.ID] {
+			nextSkills = append(nextSkills, prev)
+		}
+	}
+
+	var discoveredInstalls []Installation
+	for _, target := range s.Targets() {
+		found, err := os.ReadDir(target.Path)
+		if err != nil {
+			continue
+		}
+		for _, entry := range found {
+			linkPath := filepath.Join(target.Path, entry.Name())
+			info, err := platform.InspectLink(linkPath)
+			if err != nil || info.State != platform.LinkHealthy {
+				continue
+			}
+			if info.Resolved == "" || !platform.Within(store.Root(), info.Resolved) {
+				continue
+			}
+			skill, ok := skillForDir(store.Root(), nextSkills, info.Resolved)
+			if !ok {
+				continue
+			}
+			key := skill.ID + "|" + target.ID
+			if existingInstalls[key] {
+				continue
+			}
+			existingInstalls[key] = true
+			discoveredInstalls = append(discoveredInstalls, Installation{
+				SkillID: skill.ID, TargetID: target.ID, Agent: target.Agent, Scope: target.Scope,
+				LinkPath: linkPath, ExpectedTarget: info.Resolved, State: InstallHealthy,
+				LastResult: "discovered", UpdatedAt: now,
+			})
+		}
+	}
+
+	SortSkills(nextSkills)
+	changed := len(nextSkills) != len(snapshot.Skills) || len(discoveredInstalls) > 0
+	if !changed {
+		prevSorted := append([]Skill(nil), snapshot.Skills...)
+		SortSkills(prevSorted)
+		for i := range nextSkills {
+			if nextSkills[i].ID != prevSorted[i].ID ||
+				nextSkills[i].Name != prevSorted[i].Name ||
+				nextSkills[i].Description != prevSorted[i].Description ||
+				nextSkills[i].RelativePath != prevSorted[i].RelativePath {
+				changed = true
+				break
+			}
+		}
+	}
+	if changed {
+		if err := store.Update(func(st *State) error {
+			st.Skills = nextSkills
+			st.Installations = append(st.Installations, discoveredInstalls...)
+			return nil
+		}); err != nil {
+			return results, err
+		}
+	}
+	if len(results) == 0 {
+		results = append(results, Result{
+			Action: "refresh", Path: store.Root(), Status: StatusUnchanged,
+			Message: fmt.Sprintf("仓库源已是最新（共 %d 个 Skill）", len(nextSkills)),
+		})
+	}
+	return results, nil
 }
 
 // Skills lists managed skills by name.

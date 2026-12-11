@@ -37,8 +37,8 @@ func newTestService(t *testing.T) *Service {
 	}
 	t.Cleanup(func() { _ = svc.Close() })
 	root := t.TempDir()
-	if err := svc.SetSyncRoot(root); err != nil {
-		t.Fatalf("set sync root: %v", err)
+	if err := svc.SetRepoSource(root); err != nil {
+		t.Fatalf("set repo source: %v", err)
 	}
 	return svc
 }
@@ -88,11 +88,16 @@ func writeSkill(t *testing.T, dir, name, description string, files map[string]st
 	}
 }
 
-func mustImport(t *testing.T, svc *Service, source, name string) Skill {
+func mustAddRepoSkill(t *testing.T, svc *Service, name, description string, files map[string]string) Skill {
 	t.Helper()
-	skill, err := svc.Import(ImportSource{Dir: source, Name: name}, ImportOptions{})
-	if err != nil {
-		t.Fatalf("import %s: %v", source, err)
+	dir := filepath.Join(svc.Config().RepoSource, name)
+	writeSkill(t, dir, name, description, files)
+	if _, err := svc.RefreshRepo(); err != nil {
+		t.Fatalf("refresh repo: %v", err)
+	}
+	skill, ok := svc.SkillByName(name)
+	if !ok {
+		t.Fatalf("skill %q not discovered after refresh", name)
 	}
 	return skill
 }

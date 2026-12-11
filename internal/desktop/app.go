@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"skills-hub/internal/agentdirs"
 	"skills-hub/internal/platform"
 	"skills-hub/internal/skills"
 )
@@ -55,24 +54,13 @@ type App struct {
 	detailMD5     string
 	detailPath    string
 
-	scan    agentdirs.Report
-	scanned bool
-
-	importOpen    bool
-	importEntries []agentdirs.SkillEntry
-	importChecked map[string]bool
-	importNames   map[string]string
-	importReplace bool
-	importMessage string
-
-	syncRootInput string
-	projectName   string
-	projectPath   string
-	customAgent   string
-	customPath    string
-	customScope   int
-	customProject string
-	importPath    string
+	repoSourceInput string
+	projectName     string
+	projectPath     string
+	customAgent     string
+	customPath      string
+	customScope     int
+	customProject   string
 
 	installSkills  map[string]bool
 	installTargets map[string]bool
@@ -97,11 +85,6 @@ type App struct {
 	deleteOpen    bool
 	deleteMessage string
 
-	migrateOpen    bool
-	migrateRoot    string
-	migration      skills.MigrationPreview
-	migrateMessage string
-
 	rebuildConfirm bool
 	rebuildMessage string
 	pendingCount   int
@@ -112,8 +95,6 @@ type App struct {
 // Run starts the native window.
 func Run() {
 	app := &App{
-		importChecked:  map[string]bool{},
-		importNames:    map[string]string{},
 		installSkills:  map[string]bool{},
 		installTargets: map[string]bool{},
 	}
@@ -168,7 +149,7 @@ func (a *App) view(c *ui.Context) {
 			})
 		}
 		if a.svc != nil {
-			a.syncRootInput = a.config.SyncRoot
+			a.repoSourceInput = a.config.RepoSource
 		}
 	}
 	if a.theme.PresetID == "" {
@@ -268,8 +249,8 @@ func (a *App) reloadLocked() {
 		return
 	}
 	a.config = a.svc.Config()
-	if a.syncRootInput == "" {
-		a.syncRootInput = a.config.SyncRoot
+	if a.repoSourceInput == "" {
+		a.repoSourceInput = a.config.RepoSource
 	}
 	a.skills = a.svc.Skills()
 	a.targets = a.svc.Targets()
@@ -326,7 +307,7 @@ func (a *App) render(c *ui.Context) {
 					}
 					if a.svc != nil {
 						if err := a.svc.StoreError(); err != nil {
-							ShadAlert(c, t, "同步根不可用", err.Error(), "danger")
+							ShadAlert(c, t, "仓库源不可用", err.Error(), "danger")
 						}
 					}
 					if a.formMessage != "" {
@@ -337,14 +318,12 @@ func (a *App) render(c *ui.Context) {
 					case 0:
 						a.renderLibrary(c)
 					case 1:
-						a.renderDiscover(c)
-					case 2:
 						a.renderInstall(c)
-					case 3:
+					case 2:
 						a.renderSync(c)
-					case 4:
+					case 3:
 						a.renderDirectories(c)
-					case 5:
+					case 4:
 						a.renderSettings(c)
 					default:
 						a.renderLibrary(c)
@@ -417,7 +396,7 @@ func (a *App) renderTopbar(c *ui.Context) {
 							TextColor(t.Warning)
 					})
 				if btn.Clicked() {
-					a.tab = 5
+					a.tab = 4
 				}
 			}
 			// Theme swatch indicator pill -> jumps to appearance settings
@@ -435,7 +414,7 @@ func (a *App) renderTopbar(c *ui.Context) {
 					ui.Text(c, t.PresetName).FontSize(FontSizeXS).FontWeight(500).TextColor(t.TextMuted)
 				})
 			if themeBtn.Clicked() {
-				a.tab = 5
+				a.tab = 4
 			}
 		})
 }
@@ -482,7 +461,7 @@ func (a *App) renderStatusBar(c *ui.Context) {
 			dotColor := t.Success
 			if a.openErr != nil || (a.svc != nil && a.svc.StoreError() != nil) {
 				dotColor = t.Danger
-			} else if a.config.SyncRoot == "" {
+			} else if a.config.RepoSource == "" {
 				dotColor = t.Warning
 			}
 			ui.Box(c).Size(7, 7).Radius(RadiusFull).Background(dotColor)
@@ -491,10 +470,10 @@ func (a *App) renderStatusBar(c *ui.Context) {
 				status = "就绪"
 			}
 			MutedText(c, t, status).Grow(1).Ellipsis(status)
-			if a.config.SyncRoot == "" {
-				StatusBadge(c, t, "未设置同步根", "warning")
+			if a.config.RepoSource == "" {
+				StatusBadge(c, t, "未设置仓库源", "warning")
 			} else {
-				SubtleText(c, t, "同步根: "+a.config.SyncRoot)
+				SubtleText(c, t, "仓库源: "+a.config.RepoSource)
 			}
 		})
 }
@@ -538,13 +517,12 @@ func (a *App) renderSidebar(c *ui.Context) {
 			}{
 				{"工作空间", []navItem{
 					{0, iconLibrary},
-					{1, iconDiscover},
-					{2, iconInstall},
-					{3, iconSync},
+					{1, iconInstall},
+					{2, iconSync},
 				}},
 				{"系统管理", []navItem{
-					{4, iconFolder},
-					{5, iconSettings},
+					{3, iconFolder},
+					{4, iconSettings},
 				}},
 			} {
 				ui.Column(c).FillWidth().Gap(4).Children(func() {
@@ -679,7 +657,7 @@ func (a *App) renderNavItem(c *ui.Context, item navItem) {
 			ui.Row(c).Background(badgeBg).Radius(RadiusS).PaddingX(6).PaddingY(1).Children(func() {
 				ui.Text(c, fmt.Sprint(len(a.skills))).FontSize(10).FontWeight(600).TextColor(badgeFg)
 			})
-		} else if item.tab == 4 && len(a.targets) > 0 {
+		} else if item.tab == 3 && len(a.targets) > 0 {
 			ui.Row(c).Background(t.Muted).Radius(RadiusS).PaddingX(6).PaddingY(1).Children(func() {
 				ui.Text(c, fmt.Sprint(len(a.targets))).FontSize(10).FontWeight(500).TextColor(t.TextMuted)
 			})
@@ -699,14 +677,12 @@ func (a *App) renderNavItem(c *ui.Context, item navItem) {
 func tabTitle(tab int) string {
 	switch tab {
 	case 1:
-		return "发现与导入"
-	case 2:
 		return "安装分发"
-	case 3:
+	case 2:
 		return "同步中心"
-	case 4:
+	case 3:
 		return "目录与项目"
-	case 5:
+	case 4:
 		return "设置与维护"
 	default:
 		return "技能库"
@@ -714,10 +690,8 @@ func tabTitle(tab int) string {
 }
 
 func (a *App) renderModals(c *ui.Context) {
-	a.renderImportModal(c)
 	a.renderRenameModal(c)
 	a.renderDeleteModal(c)
-	a.renderMigrateModal(c)
 }
 
 func (a *App) selectSkillLocked(id string) {

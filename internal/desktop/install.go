@@ -14,15 +14,15 @@ func (a *App) renderInstall(c *ui.Context) {
 		ShadAlert(c, t, "配置无法读取", "无法执行批量安装。", "danger")
 		return
 	}
-	if a.config.SyncRoot == "" {
-		ShadAlert(c, t, "未配置同步根", "请先在“目录与项目”设置同步根并导入或创建 Skill。", "warning")
+	if a.config.RepoSource == "" {
+		ShadAlert(c, t, "未配置 Skills 仓库源", "请先在“目录与项目”设置 Skills 仓库源目录。", "warning")
 		return
 	}
 
 	ui.Column(c).Grow(1).FillHeight().Gap(SpacingL).Children(func() {
-		PageHeader(c, t, "安装分发", "按多 Skill、多 Agent 与多作用域批量创建目录符号链接，安装前预览每个最终路径", func() {
+		PageHeader(c, t, "安装分发", "直接从 Skills 仓库源向多 Agent 与多作用域批量创建目录符号链接，安装前预览每个最终路径", func() {
 			if ShadButton(c, t, "管理 Agent 与项目", "outline").Clicked() {
-				a.tab = 4
+				a.tab = 3
 			}
 			if ShadButton(c, t, "刷新预览", "secondary").Clicked() {
 				a.refreshInstallPreviewLocked()
@@ -213,7 +213,7 @@ func (a *App) renderInstalledLinksCard(c *ui.Context, t Theme) {
 			SectionHeader(c, t, "已安装链接")
 			OutlineTag(c, t, fmt.Sprintf("%d 条", len(a.installations)))
 			ui.Spacer(c).Grow(1)
-			SubtleText(c, t, "单目标卸载仅移除对应受管链接，不影响同步目录与其他目标")
+			SubtleText(c, t, "单目标卸载仅移除对应受管链接，不影响仓库源与其他目标")
 		})
 		DividerThemed(c, t)
 		if len(a.installations) == 0 {

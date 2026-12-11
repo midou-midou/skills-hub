@@ -60,6 +60,14 @@ func LoadConfig() (Config, error) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		return Config{}, fmt.Errorf("%s is damaged: %w", path, err)
 	}
+	if config.RepoSource == "" {
+		var legacy struct {
+			SyncRoot string `json:"syncRoot"`
+		}
+		if err := json.Unmarshal(data, &legacy); err == nil && legacy.SyncRoot != "" {
+			config.RepoSource = legacy.SyncRoot
+		}
+	}
 	if err := config.Normalize(); err != nil {
 		return Config{}, err
 	}
@@ -96,12 +104,12 @@ func (c *Config) Normalize() error {
 	if c.FormatVersion == 0 {
 		c.FormatVersion = FormatVersion
 	}
-	if c.SyncRoot != "" {
-		root, err := platform.CleanAbsolute(c.SyncRoot)
+	if c.RepoSource != "" {
+		root, err := platform.CleanAbsolute(c.RepoSource)
 		if err != nil {
 			return err
 		}
-		c.SyncRoot = root
+		c.RepoSource = root
 	}
 	for i := range c.Projects {
 		path, err := platform.CleanAbsolute(c.Projects[i].Path)

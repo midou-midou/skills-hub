@@ -63,7 +63,7 @@ func (a *App) renderDeleteModal(c *ui.Context) {
 	ShadDialog(c, t, &a.deleteOpen, 580, func() {
 		SectionTitleWithDesc(c, t, "删除 "+skill.Name, "源目录："+a.svc.SkillDir(skill))
 
-		ShadAlert(c, t, "删除影响确认", fmt.Sprintf("将先解除 %d 个受管链接，再移除同步根中的源内容；外部来源副本不会被删除。", len(records)), "danger")
+		ShadAlert(c, t, "删除影响确认", fmt.Sprintf("将先解除 %d 个受管链接，再移除仓库源中的目录内容。", len(records)), "danger")
 
 		if len(records) > 0 {
 			Panel(c, t).FillWidth().MaxHeight(150).Children(func() {
@@ -120,7 +120,7 @@ func (a *App) renderMaintenanceCards(c *ui.Context) {
 				ui.Icon(c, iconShield).Size(16, 16).TextColor(t.Accent)
 				SectionHeader(c, t, "本地版本文件与重建")
 			})
-			SubtleText(c, t, "同步根："+valueOr(a.config.SyncRoot, "未设置"))
+			SubtleText(c, t, "仓库源："+valueOr(a.config.RepoSource, "未设置"))
 			recovered, backup := a.svc.Recovery()
 			if recovered {
 				ShadAlert(c, t, "版本文件已损坏并备份", backup, "warning")
@@ -129,7 +129,7 @@ func (a *App) renderMaintenanceCards(c *ui.Context) {
 					StatusBadge(c, t, "版本文件状态正常", "success")
 				})
 			}
-			MutedText(c, t, "重建将从同步根现存目录扫描 Skill 与摘要，并依据指向同步根的链接恢复安装归属。")
+			MutedText(c, t, "重建将从仓库源现存目录扫描 Skill 与摘要，并依据指向仓库源的链接恢复安装归属。")
 			ui.Checkbox(c, &a.rebuildConfirm, "我确认从现存内容重建本地版本记录")
 			if a.rebuildMessage != "" {
 				ui.Text(c, a.rebuildMessage).FontSize(FontSizeS).TextColor(t.Warning)
@@ -167,8 +167,8 @@ func (a *App) renderMaintenanceCards(c *ui.Context) {
 						return a.svc.RecoverPending(), nil
 					}, nil)
 				}
-				if ShadButton(c, t, "前往同步根迁移", "outline").Clicked() {
-					a.tab = 4
+				if ShadButton(c, t, "管理仓库源", "outline").Clicked() {
+					a.tab = 3
 				}
 			})
 

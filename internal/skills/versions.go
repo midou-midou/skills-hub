@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"skills-hub/internal/platform"
@@ -209,7 +210,7 @@ func (s *Service) Rebuild(confirm bool) ([]Result, error) {
 	var skills []Skill
 	versions := map[string]Snapshot{}
 	for _, entry := range entries {
-		if !entry.IsDir() || entry.Name() == MetadataDirName {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
 		dir := filepath.Join(store.Root(), entry.Name())

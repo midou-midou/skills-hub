@@ -38,7 +38,7 @@ func OpenStore(root string) (*Store, error) {
 		return nil, err
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("sync root is not a directory: %s", resolved)
+		return nil, fmt.Errorf("skills repository source is not a directory: %s", resolved)
 	}
 	metadata := filepath.Join(resolved, MetadataDirName)
 	if err := os.MkdirAll(metadata, 0700); err != nil {
@@ -53,7 +53,7 @@ func OpenStore(root string) (*Store, error) {
 		return nil, fmt.Errorf("repository is locked; verify other instances before recovering writer.lock: %w", err)
 	}
 	fmt.Fprintf(lock, "pid=%d started=%s\n", os.Getpid(), time.Now().Format(time.RFC3339))
-	s := &Store{root: resolved, metadata: metadata, lock: lock, State: State{FormatVersion: FormatVersion, SyncRoot: resolved}}
+	s := &Store{root: resolved, metadata: metadata, lock: lock, State: State{FormatVersion: FormatVersion, RepoSource: resolved}}
 	file := filepath.Join(metadata, StateFileName)
 	data, err := os.ReadFile(file)
 	if errors.Is(err, os.ErrNotExist) {
@@ -61,6 +61,14 @@ func OpenStore(root string) (*Store, error) {
 	}
 	if err == nil {
 		err = json.Unmarshal(data, &s.State)
+		if err == nil && s.State.RepoSource == "" {
+			var legacy struct {
+				SyncRoot string `json:"syncRoot"`
+			}
+			if legacyErr := json.Unmarshal(data, &legacy); legacyErr == nil && legacy.SyncRoot != "" {
+				s.State.RepoSource = legacy.SyncRoot
+			}
+		}
 	}
 	if err == nil {
 		err = ValidateState(resolved, &s.State)
@@ -71,11 +79,11 @@ func OpenStore(root string) (*Store, error) {
 		if moveErr := os.Rename(file, backup); moveErr == nil {
 			s.CorruptBackup = backup
 		}
-		s.State = State{FormatVersion: FormatVersion, SyncRoot: resolved}
+		s.State = State{FormatVersion: FormatVersion, RepoSource: resolved}
 		return s, nil
 	}
-	if s.State.SyncRoot == "" {
-		s.State.SyncRoot = resolved
+	if s.State.RepoSource == "" {
+		s.State.RepoSource = resolved
 	}
 	return s, nil
 }
@@ -112,7 +120,7 @@ func (s *Store) Update(fn func(*State) error) error {
 		return err
 	}
 	next.FormatVersion = FormatVersion
-	next.SyncRoot = s.root
+	next.RepoSource = s.root
 	if err := ValidateState(s.root, &next); err != nil {
 		return fmt.Errorf("refusing to publish invalid state: %w", err)
 	}
@@ -225,8 +233,8 @@ func ValidateState(root string, st *State) error {
 	if st.FormatVersion != FormatVersion {
 		return fmt.Errorf("unsupported state version %d", st.FormatVersion)
 	}
-	if st.SyncRoot != "" && !platform.SamePath(st.SyncRoot, root) {
-		return fmt.Errorf("state belongs to another sync root: %s", st.SyncRoot)
+	if st.RepoSource != "" && !platform.SamePath(st.RepoSource, root) {
+		return fmt.Errorf("state belongs to another skills repository source: %s", st.RepoSource)
 	}
 	skillIDs := map[string]bool{}
 	for _, skill := range st.Skills {

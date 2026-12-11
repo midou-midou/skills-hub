@@ -10,9 +10,7 @@ import (
 
 func TestInstallIsIdempotentAcrossTargets(t *testing.T) {
 	svc := newTestService(t)
-	source := filepath.Join(t.TempDir(), "alpha")
-	writeSkill(t, source, "alpha", "", map[string]string{"notes.txt": "hello"})
-	skill := mustImport(t, svc, source, "")
+	skill := mustAddRepoSkill(t, svc, "alpha", "", map[string]string{"notes.txt": "hello"})
 	first := addTarget(t, svc, "agent-a")
 	second := addTarget(t, svc, "agent-b")
 
@@ -38,9 +36,7 @@ func TestInstallIsIdempotentAcrossTargets(t *testing.T) {
 
 func TestInstallConflictRequiresConfirmationAndKeepsBackup(t *testing.T) {
 	svc := newTestService(t)
-	source := filepath.Join(t.TempDir(), "alpha")
-	writeSkill(t, source, "alpha", "", nil)
-	skill := mustImport(t, svc, source, "")
+	skill := mustAddRepoSkill(t, svc, "alpha", "", nil)
 	target := addTarget(t, svc, "agent-a")
 	existing := filepath.Join(target.Path, "alpha")
 	if err := os.MkdirAll(existing, 0755); err != nil {
@@ -83,9 +79,7 @@ func TestInstallConflictRequiresConfirmationAndKeepsBackup(t *testing.T) {
 
 func TestInstallRepairsManagedBrokenLink(t *testing.T) {
 	svc := newTestService(t)
-	source := filepath.Join(t.TempDir(), "alpha")
-	writeSkill(t, source, "alpha", "", nil)
-	skill := mustImport(t, svc, source, "")
+	skill := mustAddRepoSkill(t, svc, "alpha", "", nil)
 	target := addTarget(t, svc, "agent-a")
 	link := filepath.Join(target.Path, "alpha")
 	if results := svc.Install(InstallOptions{SkillIDs: []string{skill.ID}, TargetIDs: []string{target.ID}}); results[0].Status != StatusOK {
@@ -106,12 +100,7 @@ func TestInstallRepairsManagedBrokenLink(t *testing.T) {
 
 func TestInstallHandlesSpacesAndChinese(t *testing.T) {
 	svc := newTestService(t)
-	source := filepath.Join(t.TempDir(), "alias")
-	writeSkill(t, source, "技巧 一", "", map[string]string{"备注 说明.txt": "内容"})
-	skill, err := svc.Import(ImportSource{Dir: source}, ImportOptions{Name: "技巧 一"})
-	if err != nil {
-		t.Fatalf("import: %v", err)
-	}
+	skill := mustAddRepoSkill(t, svc, "技巧 一", "", map[string]string{"备注 说明.txt": "内容"})
 	targetDir := filepath.Join(t.TempDir(), "Agent 目录 中文")
 	if err := os.MkdirAll(targetDir, 0755); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -139,9 +128,7 @@ func TestInstallHandlesSpacesAndChinese(t *testing.T) {
 
 func TestUninstallRefusesForeignLink(t *testing.T) {
 	svc := newTestService(t)
-	source := filepath.Join(t.TempDir(), "alpha")
-	writeSkill(t, source, "alpha", "", nil)
-	skill := mustImport(t, svc, source, "")
+	skill := mustAddRepoSkill(t, svc, "alpha", "", nil)
 	target := addTarget(t, svc, "agent-a")
 	link := filepath.Join(target.Path, "alpha")
 	if results := svc.Install(InstallOptions{SkillIDs: []string{skill.ID}, TargetIDs: []string{target.ID}}); results[0].Status != StatusOK {

@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"skills-hub/internal/agentdirs"
 	"skills-hub/internal/skills"
 )
 
@@ -21,8 +20,8 @@ func newTestApp(t *testing.T) *App {
 	}
 	t.Cleanup(func() { _ = svc.Close() })
 	root := t.TempDir()
-	if err := svc.SetSyncRoot(root); err != nil {
-		t.Fatalf("set root: %v", err)
+	if err := svc.SetRepoSource(root); err != nil {
+		t.Fatalf("set repo source: %v", err)
 	}
 	if _, err := svc.CreateSkill("alpha", "示例 Skill，用于演示代码规范与审查流程", "# Alpha Skill\n\nBody content.\n"); err != nil {
 		t.Fatalf("create skill: %v", err)
@@ -52,8 +51,6 @@ func newTestApp(t *testing.T) *App {
 		started:        true,
 		themePreset:    DefaultThemePreset,
 		theme:          LightTheme(),
-		importChecked:  map[string]bool{},
-		importNames:    map[string]string{},
 		installSkills:  map[string]bool{},
 		installTargets: map[string]bool{},
 	}
@@ -114,7 +111,7 @@ func TestViewRendersEveryTab(t *testing.T) {
 	if err := os.MkdirAll(output, 0755); err != nil {
 		t.Fatalf("mkdir output: %v", err)
 	}
-	for tab := 0; tab < 6; tab++ {
+	for tab := 0; tab < 5; tab++ {
 		app.mu.Lock()
 		app.tab = tab
 		app.detailOpen = false
@@ -142,15 +139,6 @@ func TestModalsRender(t *testing.T) {
 	app.mu.Lock()
 	skill, _ := app.svc.SkillByName("alpha")
 	app.selected = skill.ID
-	app.importEntries = []agentdirs.SkillEntry{{Name: "alpha", Dir: filepath.Join(app.svc.Config().SyncRoot, "alpha")}}
-	app.importChecked = map[string]bool{app.importEntries[0].Dir: true}
-	app.importNames = map[string]string{app.importEntries[0].Dir: "alpha"}
-	app.importOpen = true
-	app.mu.Unlock()
-	renderTo(t, app, filepath.Join(output, "modal-import.png"))
-
-	app.mu.Lock()
-	app.importOpen = false
 	app.renameOpen = true
 	app.renameValue = "alpha-renamed"
 	app.mu.Unlock()
@@ -164,14 +152,6 @@ func TestModalsRender(t *testing.T) {
 
 	app.mu.Lock()
 	app.deleteOpen = false
-	app.migrateOpen = true
-	app.migrateRoot = t.TempDir()
-	app.migration, _ = app.svc.PreviewMigration(app.migrateRoot)
-	app.mu.Unlock()
-	renderTo(t, app, filepath.Join(output, "modal-migrate.png"))
-
-	app.mu.Lock()
-	app.migrateOpen = false
 	app.editMode = 1
 	app.selected = ""
 	app.editName = "new-skill"
@@ -191,7 +171,7 @@ func TestAllSevenPresetsAndDarkThemeRender(t *testing.T) {
 	}
 	for _, preset := range ThemePresets() {
 		app.mu.Lock()
-		app.tab = 5
+		app.tab = 4
 		app.themePreset = preset.ID
 		app.darkMode = false
 		app.theme = BuildTheme(preset.ID, false)
