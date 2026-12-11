@@ -1,0 +1,17 @@
+# Build artifacts
+build/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Python cache (spec-kit helper scripts)
+__pycache__/
+*.py[cod]
+
+# Local tool output
+.archify/
+.DS_Store
+Thumbs.db
