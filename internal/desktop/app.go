@@ -4,7 +4,12 @@
 package desktop
 
 import (
+	"bytes"
+	"context"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"log"
 	"sync"
 
@@ -19,13 +24,18 @@ import (
 // App is the window state. Every field is guarded by mu: the view holds it
 // while building, background jobs take it before publishing results.
 type App struct {
-	mu          sync.Mutex
-	svc         *skills.Service
-	openErr     error
-	auth        platform.Authorizer
-	services    ui.Services
-	servicesSet bool
-	started     bool
+	remoteIntervalSource  string
+	remoteIntervalInput   string
+	remoteIntervalFocused bool
+	replaceDirectoryID    string
+	replaceDirectoryPath  string
+	mu                    sync.Mutex
+	svc                   *skills.Service
+	openErr               error
+	auth                  platform.Authorizer
+	services              ui.Services
+	servicesSet           bool
+	started               bool
 
 	theme       Theme
 	themePreset string
@@ -48,12 +58,13 @@ type App struct {
 	scopeFilter int
 	stateFilter string
 
-	detailOpen    bool
-	selected      string
-	files         []skills.FileEntry
-	detailText    string
-	detailMD5     string
-	detailPath    string
+	detailTab  int
+	detailOpen bool
+	selected   string
+	files      []skills.FileEntry
+	detailText string
+	detailMD5  string
+	detailPath string
 
 	repoSourceInput string
 	projectName     string
@@ -63,32 +74,32 @@ type App struct {
 	customScope     int
 	customProject   string
 
-	installSkills  map[string]bool
-	installTargets map[string]bool
-	installPreview []skills.InstallPreview
-	installReplace bool
-	installMessage string
+	installSkills   map[string]bool
+	selectionSource string
+	installPreview  []skills.InstallPreview
+	installMessage  string
 
 	editMode     int
 	editName     string
 	editDesc     string
 	editBody     string
 	editFile     string
-	editDigest   string
+	editOriginal string
+	editConflict bool
 	editExpected string
 	editMessage  string
 
 	renameOpen    bool
 	renameValue   string
-	renameReplace bool
 	renameMessage string
 
 	deleteOpen    bool
 	deleteMessage string
 
-	rebuildConfirm bool
-	rebuildMessage string
-	pendingCount   int
+	rebuildConfirm  bool
+	rebuildMessage  string
+	pendingCount    int
+	maintenanceOpen bool
 
 	formMessage string
 }
@@ -96,8 +107,7 @@ type App struct {
 // Run starts the native window.
 func Run() {
 	app := &App{
-		installSkills:  map[string]bool{},
-		installTargets: map[string]bool{},
+		installSkills: map[string]bool{},
 	}
 	auth := platform.SystemAuthorizer{}
 	svc, err := skills.Open(auth)
@@ -107,8 +117,23 @@ func Run() {
 	if err != nil {
 		app.status = "配置无法读取：" + err.Error()
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if svc != nil {
+			svc.RunBackground(ctx, func() {
+				app.mu.Lock()
+				if app.started && !app.busy {
+					app.reloadLocked()
+				}
+				app.mu.Unlock()
+				app.invalidate()
+			})
+		}
+	}()
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
+		window := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Skills Hub",
 			Width:     1220,
 			Height:    820,
@@ -117,13 +142,55 @@ func Run() {
 			StateKey:  "main",
 			Content:   ui.View(app.view),
 		})
+		open := func() {
+			app.mu.Lock()
+			app.reloadLocked()
+			app.mu.Unlock()
+			window.Show()
+			window.Restore()
+		}
+		menu := mygo.NewMenu([]*mygo.MenuItem{
+			{Label: "打开 Skills Hub", Click: func(*mygo.MenuItem, *mygo.Window) { open() }},
+			{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+		})
+		tray, trayErr := mygo.NewTray(mygo.TrayOptions{ID: "skills-hub", Title: "Skills Hub", ToolTip: "Skills Hub", Icon: trayIcon(), Menu: menu})
+		if trayErr == nil {
+			tray.OnClick(open)
+		}
+		window.OnClose(func(event *mygo.CloseEvent) {
+			event.PreventDefault()
+			if trayErr != nil {
+				window.Minimize()
+				return
+			}
+			window.Hide()
+		})
 	})
-	if err := mygo.App.Run(); err != nil {
-		log.Fatal(err)
+	runErr := mygo.App.Run()
+	cancel()
+	<-done
+	if runErr != nil {
+		log.Print(runErr)
 	}
 	if svc != nil {
 		_ = svc.Close()
 	}
+}
+
+func trayIcon() []byte {
+	icon := image.NewRGBA(image.Rect(0, 0, 24, 24))
+	for y := 4; y < 20; y++ {
+		for x := 4; x < 20; x++ {
+			if x >= 9 && x <= 14 && (y == 8 || y == 12 || y == 16) {
+				icon.Set(x, y, color.White)
+			} else {
+				icon.Set(x, y, color.RGBA{R: 62, G: 88, B: 165, A: 255})
+			}
+		}
+	}
+	var encoded bytes.Buffer
+	_ = png.Encode(&encoded, icon)
+	return encoded.Bytes()
 }
 
 func (a *App) view(c *ui.Context) {
@@ -269,6 +336,13 @@ func (a *App) reloadLocked() {
 		return
 	}
 	a.config = a.svc.Config()
+	if a.selectionSource != a.config.RepoSource {
+		a.selectionSource = a.config.RepoSource
+		a.installSkills = map[string]bool{}
+		for _, id := range a.svc.Profile().SelectedSkillIDs {
+			a.installSkills[id] = true
+		}
+	}
 	if a.repoSourceInput == "" {
 		a.repoSourceInput = a.config.RepoSource
 	}
@@ -337,14 +411,10 @@ func (a *App) render(c *ui.Context) {
 					switch a.tab {
 					case 0:
 						a.renderLibrary(c)
-					case 1:
-						a.renderInstall(c)
-					case 2:
-						a.renderSync(c)
 					case 3:
 						a.renderDirectories(c)
 					case 4:
-						a.renderSettings(c)
+						a.renderRuntime(c)
 					default:
 						a.renderLibrary(c)
 					}
@@ -371,20 +441,25 @@ func (a *App) renderTopbar(c *ui.Context) {
 		AlignItems(ui.Center).
 		Background(t.Surface).
 		Children(func() {
-			MutedText(c, t, "Skills Hub")
-			SubtleText(c, t, "/")
-			ui.Text(c, tabTitle(a.tab)).FontSize(FontSizeM).FontWeight(600).TextColor(t.Text)
-			if a.tab == 0 && (a.detailOpen || a.editMode != 0) {
-				SubtleText(c, t, "/")
-				label := "详情"
-				if a.editMode == 1 {
-					label = "新建 Skill"
-				} else if a.selected != "" && a.svc != nil {
-					if skill, ok := a.svc.Skill(a.selected); ok {
-						label = skill.Name
-					}
+			if a.svc != nil {
+				profile := a.svc.Profile()
+				MutedText(c, t, valueOr(a.config.RepoSource, "未设置源")).Ellipsis(a.config.RepoSource)
+				if profile.RepoType != "" {
+					StatusBadge(c, t, string(profile.RepoType), "default")
 				}
-				MutedText(c, t, label)
+				if !a.busy && ShadButtonSm(c, t, "选择源", "ghost").Clicked() {
+					a.pickSource()
+				}
+				if profile.RemoteStatus.State == skills.RemoteUpdatesAvailable {
+					StatusBadge(c, t, "↑ 远端有更新", "warning")
+					if ShadButtonSm(c, t, "更新", "primary").Clicked() {
+						a.updateRemoteLocked()
+					}
+					if ShadButtonSm(c, t, "检查远端", "ghost").Clicked() {
+						a.checkRemoteLocked()
+					}
+
+				}
 			}
 			ui.Spacer(c).Grow(1)
 			if a.busy {
@@ -419,23 +494,7 @@ func (a *App) renderTopbar(c *ui.Context) {
 					a.tab = 4
 				}
 			}
-			// Theme swatch indicator pill -> jumps to appearance settings
-			themeBtn := ui.ButtonBase(c).
-				Cursor(ui.CursorPointer).
-				Background(t.Card).
-				Border(1, t.Border).
-				Radius(RadiusM).
-				PaddingX(9).
-				PaddingY(4).
-				Gap(6).
-				AlignItems(ui.Center).
-				Children(func() {
-					ui.Box(c).Size(10, 10).Radius(RadiusFull).Background(t.Accent)
-					ui.Text(c, t.PresetName).FontSize(FontSizeXS).FontWeight(500).TextColor(t.TextMuted)
-				})
-			if themeBtn.Clicked() {
-				a.tab = 4
-			}
+
 		})
 }
 
@@ -493,7 +552,13 @@ func (a *App) renderStatusBar(c *ui.Context) {
 			if a.config.RepoSource == "" {
 				StatusBadge(c, t, "未设置仓库源", "warning")
 			} else {
-				SubtleText(c, t, "仓库源: "+a.config.RepoSource)
+				if a.svc != nil {
+					last := a.svc.Profile().LastBackgroundSync
+					if !last.IsZero() {
+						SubtleText(c, t, "最近自动同步 "+last.Local().Format("15:04"))
+					}
+				}
+
 			}
 		})
 }
@@ -506,7 +571,7 @@ type navItem struct {
 func (a *App) renderSidebar(c *ui.Context) {
 	t := a.theme
 	ui.Column(c).
-		Width(236).
+		Width(184).
 		FillHeight().
 		Padding(SpacingL).
 		Gap(SpacingL).
@@ -524,110 +589,18 @@ func (a *App) renderSidebar(c *ui.Context) {
 					})
 				ui.Column(c).Gap(1).Children(func() {
 					ui.Text(c, "Skills Hub").FontSize(FontSizeL).FontWeight(700).TextColor(t.Text)
-					SubtleText(c, t, "本地技能同步工作台")
+
 				})
 			})
 
 			DividerThemed(c, t)
 
-			// Navigation groups
-			for _, group := range []struct {
-				title string
-				items []navItem
-			}{
-				{"工作空间", []navItem{
-					{0, iconLibrary},
-					{1, iconInstall},
-					{2, iconSync},
-				}},
-				{"系统管理", []navItem{
-					{3, iconFolder},
-					{4, iconSettings},
-				}},
-			} {
-				ui.Column(c).FillWidth().Gap(4).Children(func() {
-					ui.Text(c, group.title).
-						FontSize(FontSizeXS).
-						FontWeight(600).
-						TextColor(t.TextSubtle).
-						PaddingX(10).
-						PaddingBottom(2)
-					for _, item := range group.items {
-						a.renderNavItem(c, item)
-					}
-				})
+			for _, item := range []navItem{{0, iconLibrary}, {3, iconFolder}, {4, iconSettings}} {
+				a.renderNavItem(c, item)
 			}
-
 			ui.Spacer(c).Grow(1)
-			DividerThemed(c, t)
+			MutedText(c, t, "● 后台运行")
 
-			// Quick 7-color solid theme selector + Light/Dark switch
-			ui.Column(c).FillWidth().Gap(SpacingS).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "纯色主题 · "+t.PresetName).
-						FontSize(FontSizeXS).
-						FontWeight(500).
-						TextColor(t.TextMuted).
-						Grow(1)
-					modeIcon := iconMoon
-					modeLabel := "深色"
-					if a.darkMode {
-						modeIcon = iconSun
-						modeLabel = "浅色"
-					}
-					modeBtn := ui.ButtonBase(c).
-						Cursor(ui.CursorPointer).
-						Background(t.Muted).
-						Border(1, t.Border).
-						Radius(RadiusS).
-						PaddingX(7).
-						PaddingY(3).
-						Gap(4).
-						AlignItems(ui.Center).
-						Children(func() {
-							ui.Icon(c, modeIcon).Size(11, 11).TextColor(t.TextMuted)
-							ui.Text(c, modeLabel).FontSize(10).FontWeight(500).TextColor(t.TextMuted)
-						})
-					if modeBtn.Clicked() {
-						a.applyThemeLocked(a.themePreset, !a.darkMode)
-					}
-				})
-
-				// 7 built-in low-saturation solid color swatches
-				ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-					for _, preset := range ThemePresets() {
-						preset := preset
-						selected := preset.ID == t.PresetID
-						ringColor := t.Border
-						if selected {
-							ringColor = t.Text
-						}
-						swatchColor := preset.LightAccent
-						if t.Dark {
-							swatchColor = preset.DarkAccent
-						}
-						btn := ui.ButtonBase(c).
-							Cursor(ui.CursorPointer).
-							Tooltip(preset.Name + " " + preset.Hex).
-							Size(24, 24).
-							Center().
-							Radius(RadiusFull).
-							Background(t.Card).
-							Border(func() float32 {
-								if selected {
-									return 2
-								}
-								return 1
-							}(), ringColor).
-							Children(func() {
-								ui.Box(c).Size(14, 14).Radius(RadiusFull).Background(swatchColor)
-							})
-						if btn.Clicked() {
-							a.applyThemeLocked(preset.ID, a.darkMode)
-						}
-					}
-				})
-			})
 		})
 }
 
@@ -660,9 +633,6 @@ func (a *App) renderNavItem(c *ui.Context, item navItem) {
 	}
 
 	btn = btn.Background(bg)
-	if active {
-		btn = btn.Border(1, t.AccentBorder)
-	}
 
 	btn.Children(func() {
 		ui.Icon(c, item.icon).Size(15, 15).TextColor(iconColor)
@@ -701,9 +671,9 @@ func tabTitle(tab int) string {
 	case 2:
 		return "同步中心"
 	case 3:
-		return "目录与项目"
+		return "同步目录"
 	case 4:
-		return "设置与维护"
+		return "运行设置"
 	default:
 		return "技能库"
 	}

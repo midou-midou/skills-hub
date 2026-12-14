@@ -236,32 +236,6 @@ func (s *Service) Rebuild(confirm bool) ([]Result, error) {
 		versions[skill.ID] = snapshot
 		results = append(results, Result{Action: "rebuild", SkillID: skill.ID, SkillName: name, Path: dir, Status: StatusOK, Message: "已从现存内容重建"})
 	}
-	var installations []Installation
-	for _, target := range s.Targets() {
-		found, err := os.ReadDir(target.Path)
-		if err != nil {
-			continue
-		}
-		for _, entry := range found {
-			linkPath := filepath.Join(target.Path, entry.Name())
-			info, err := platform.InspectLink(linkPath)
-			if err != nil || info.State != platform.LinkHealthy {
-				continue
-			}
-			if info.Resolved == "" || !platform.Within(store.Root(), info.Resolved) {
-				continue
-			}
-			skill, ok := skillForDir(store.Root(), skills, info.Resolved)
-			if !ok {
-				continue
-			}
-			installations = append(installations, Installation{
-				SkillID: skill.ID, TargetID: target.ID, Agent: target.Agent, Scope: target.Scope,
-				LinkPath: linkPath, ExpectedTarget: info.Resolved, State: InstallHealthy,
-				LastResult: "rebuilt", UpdatedAt: time.Now().UTC(),
-			})
-		}
-	}
 	err = store.Update(func(st *State) error {
 		st.Skills = skills
 		st.Versions = nil
@@ -269,28 +243,20 @@ func (s *Service) Rebuild(confirm bool) ([]Result, error) {
 			st.Versions = append(st.Versions, Version{SkillID: skillID, Revision: 1, MD5: snapshot.MD5, Files: snapshot.Files})
 		}
 		sort.Slice(st.Versions, func(i, j int) bool { return st.Versions[i].SkillID < st.Versions[j].SkillID })
-		st.Installations = installations
-		st.Operations = nil
 		return nil
 	})
 	if err != nil {
 		return results, err
 	}
+	store.Recovered = false
 	return results, nil
-}
-
-func skillForDir(root string, skills []Skill, dir string) (Skill, bool) {
-	for _, skill := range skills {
-		if platform.SamePath(filepath.Join(root, filepath.FromSlash(skill.RelativePath)), dir) {
-			return skill, true
-		}
-	}
-	return Skill{}, false
 }
 
 // RecoverPending completes or rolls back operations interrupted by a crash or
 // a failed record write. It never removes a target that is not a link.
 func (s *Service) RecoverPending() []Result {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	store, err := s.Store()
 	if err != nil {
 		return nil

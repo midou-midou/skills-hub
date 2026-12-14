@@ -26,7 +26,9 @@ func (a *App) renderRenameModal(c *ui.Context) {
 			ui.TextInput(c, &a.renameValue).FillWidth().Placeholder("输入新的 Skill 名称")
 		})
 
-		ui.Checkbox(c, &a.renameReplace, "确认替换目标位置同名目录")
+		for _, record := range a.installationsForLocked(skill.ID) {
+			SubtleText(c, t, record.LinkPath)
+		}
 
 		if a.renameMessage != "" {
 			ShadAlert(c, t, "", a.renameMessage, "warning")
@@ -39,9 +41,8 @@ func (a *App) renderRenameModal(c *ui.Context) {
 			}
 			if ShadButton(c, t, "确认重命名", "primary").Clicked() {
 				name := a.renameValue
-				replace := a.renameReplace
 				a.startJobLocked("改名", func() ([]skills.Result, error) {
-					return a.svc.Rename(skill.ID, name, replace), nil
+					return a.svc.Rename(skill.ID, name, false), nil
 				}, nil)
 				a.renameOpen = false
 			}
@@ -129,7 +130,7 @@ func (a *App) renderMaintenanceCards(c *ui.Context) {
 					StatusBadge(c, t, "版本文件状态正常", "success")
 				})
 			}
-			MutedText(c, t, "重建将从仓库源现存目录扫描 Skill 与摘要，并依据指向仓库源的链接恢复安装归属。")
+			MutedText(c, t, "重建将从仓库源读取 Skill 和摘要，保留现有受管记录。")
 			ui.Checkbox(c, &a.rebuildConfirm, "我确认从现存内容重建本地版本记录")
 			if a.rebuildMessage != "" {
 				ui.Text(c, a.rebuildMessage).FontSize(FontSizeS).TextColor(t.Warning)

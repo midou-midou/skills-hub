@@ -32,6 +32,15 @@ type SyncResult struct {
 // content revision only for confirmed changes and records the full sync time
 // only when every selected target succeeded and the record was published.
 func (s *Service) Sync(opts SyncOptions) []SyncResult {
+	return s.sync(opts, false)
+}
+
+// SyncSelection restricts desktop sync to the current source selection.
+func (s *Service) SyncSelection(opts SyncOptions) []SyncResult {
+	return s.sync(opts, true)
+}
+
+func (s *Service) sync(opts SyncOptions, selectionOnly bool) []SyncResult {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	store, err := s.Store()
@@ -40,14 +49,24 @@ func (s *Service) Sync(opts SyncOptions) []SyncResult {
 	}
 	var results []SyncResult
 	selected := s.selectedSkills(opts.SkillIDs)
+	if selectionOnly {
+		profile := store.Snapshot().Profile
+		filtered := selected[:0]
+		for _, skill := range selected {
+			if contains(profile.SelectedSkillIDs, skill.ID) {
+				filtered = append(filtered, skill)
+			}
+		}
+		selected = filtered
+	}
 	for index, skill := range selected {
-		results = append(results, s.syncOne(store, skill, opts))
+		results = append(results, s.syncOne(store, skill, opts, selectionOnly))
 		s.reportProgress(index+1, len(selected), skill.Name)
 	}
 	return results
 }
 
-func (s *Service) syncOne(store *Store, skill Skill, opts SyncOptions) SyncResult {
+func (s *Service) syncOne(store *Store, skill Skill, opts SyncOptions, selectionOnly bool) SyncResult {
 	result := SyncResult{SkillID: skill.ID, SkillName: skill.Name, State: SyncPending}
 	skillDir := s.SkillDir(skill)
 	before, err := DigestDir(skillDir)
@@ -61,7 +80,11 @@ func (s *Service) syncOne(store *Store, skill Skill, opts SyncOptions) SyncResul
 	result.Changed = !hasVersion || version.MD5 != before.MD5
 
 	allOK := true
+	profile := store.Snapshot().Profile
 	for _, record := range s.Installations(skill.ID) {
+		if profile.SelectionSaved && (!contains(profile.SelectedSkillIDs, skill.ID) || !contains(profile.EligibleTargetIDs, record.TargetID)) {
+			continue
+		}
 		if len(opts.TargetIDs) > 0 && !contains(opts.TargetIDs, record.TargetID) {
 			continue
 		}
@@ -106,6 +129,22 @@ func (s *Service) syncOne(store *Store, skill Skill, opts SyncOptions) SyncResul
 		result.Targets = append(result.Targets, install)
 		if !install.Status.Success() {
 			allOK = false
+		}
+	}
+
+	if selectionOnly {
+		for _, target := range s.Targets() {
+			if !contains(profile.EligibleTargetIDs, target.ID) ||
+				(len(opts.TargetIDs) > 0 && !contains(opts.TargetIDs, target.ID)) {
+				continue
+			}
+			if _, exists := s.installation(skill.ID, target.ID); exists {
+				continue
+			}
+			install := s.installOne(store, skill, skillDir, target, target.LinkPath(skill.Name), false)
+			install.Action = "sync"
+			result.Targets = append(result.Targets, install)
+			allOK = allOK && install.Status.Success()
 		}
 	}
 

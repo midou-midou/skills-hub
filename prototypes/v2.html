@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Skills Hub · Redesign v2 原型预览</title>
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #ffffff; --border: #e2e8f0;
+      --text: #0f172a; --muted: #475569; --accent: #2563eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Noto Sans SC", "PingFang SC", sans-serif;
+      background: var(--bg); color: var(--text);
+    }
+    header {
+      position: sticky; top: 0; z-index: 10;
+      background: rgba(255,255,255,0.92); backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    }
+    header h1 { margin: 0; font-size: 16px; }
+    header .sub { font-size: 12px; color: var(--muted); }
+    nav { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+    nav button {
+      border: 1px solid var(--border); background: var(--card); color: var(--text);
+      padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer;
+    }
+    nav button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    main { max-width: 1340px; margin: 24px auto; padding: 0 20px 60px; }
+    section { display: none; }
+    section.active { display: block; }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 24px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 20px; }
+    figure {
+      margin: 0; background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; overflow: hidden; box-shadow: 0 2px 12px rgba(15,23,42,0.05);
+    }
+    figcaption {
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; align-items: center;
+    }
+    figcaption span { font-weight: 400; font-size: 11px; color: var(--muted); }
+    figure img { width: 100%; height: auto; display: block; cursor: zoom-in; background: #f1f5f9; }
+    .lightbox {
+      display: none; position: fixed; inset: 0; z-index: 100;
+      background: rgba(10,10,14,0.85); padding: 24px; align-items: center; justify-content: center;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 96vw; max-height: 94vh; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,0.4); cursor: zoom-out; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Skills Hub · Redesign v2（全新顶栏 3 视图 + 分栏工作台）</h1>
+      <div class="sub">去除旧版 5 Tab 侧边栏与冗余 KPI 卡片 · 点击图片可放大 · <a href="https://www.figma.com/design/IN1C7srKNY3727YDEmkb4r" target="_blank" rel="noreferrer">在 Figma 中打开</a></div>
+    </div>
+    <nav>
+      <button class="active" data-tab="v2">✨ Redesign v2 核心视图 (3)</button>
+      <button data-tab="states">弹窗 / 远端矩阵 / 空态与托盘</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="v2" class="active">
+      <div class="grid">
+        <figure><figcaption>v2 · 01 统一工作台（Split-Pane：左侧列表直接勾选 + 右侧详情/编辑/逐目标状态）<span>US1 / US2 / US3 / US4 / US5 / US7</span></figcaption><img src="images/v2-01-workbench.png" alt="统一工作台" /></figure>
+        <figure><figcaption>v2 · 02 分发目标与目录同步资格（用户级 / 项目级分组 + 开关 + 更换目录）<span>US2 AC7 / FR-006 / FR-021</span></figcaption><img src="images/v2-02-targets.png" alt="分发目标与目录资格" /></figure>
+        <figure><figcaption>v2 · 03 后台运行、远端策略与维护（--headless + 远端间隔 + 源外版本恢复）<span>US6 / US7 / FR-022~029</span></figcaption><img src="images/v2-03-runtime.png" alt="后台运行与设置" /></figure>
+      </div>
+    </section>
+
+    <section id="states">
+      <div class="grid">
+        <figure><figcaption>远端仓库状态栏全态矩阵<span>US7 · FR-025~029</span></figcaption><img src="images/remote-matrix.png" alt="远端状态矩阵" /></figure>
+        <div class="grid-2">
+          <figure><figcaption>弹窗 1 · 更换 / 撤销目录同步资格预览<span>US2 AC7</span></figcaption><img src="images/modal-01-eligibility.png" alt="目录资格预览弹窗" /></figure>
+          <figure><figcaption>弹窗 2 · 重命名 Skill 影响预览<span>US4 AC3</span></figcaption><img src="images/modal-02-rename.png" alt="重命名弹窗" /></figure>
+          <figure><figcaption>弹窗 3 · 删除 Skill 影响确认<span>US4 AC4</span></figcaption><img src="images/modal-03-delete.png" alt="删除确认弹窗" /></figure>
+          <figure><figcaption>首次启动空源态 & 系统托盘菜单<span>US1 AC1 / US6 AC1</span></figcaption><img src="images/empty-and-tray.png" alt="空态与托盘菜单" /></figure>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="lightbox" id="lightbox"><img id="lightbox-img" alt="放大预览" /></div>
+
+  <script>
+    document.querySelectorAll('nav button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('main section').forEach(s => s.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.tab).classList.add('active');
+      });
+    });
+    const lb = document.getElementById('lightbox');
+    const lbImg = document.getElementById('lightbox-img');
+    document.querySelectorAll('figure img').forEach(img => {
+      img.addEventListener('click', () => { lbImg.src = img.src; lb.classList.add('open'); });
+    });
+    lb.addEventListener('click', () => lb.classList.remove('open'));
+  </script>
+</body>
+</html>

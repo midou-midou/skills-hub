@@ -41,6 +41,14 @@ func Within(root, path string) bool {
 }
 
 func Separate(a, b string) error {
+	a, err := CleanAbsolute(a)
+	if err != nil {
+		return err
+	}
+	b, err = CleanAbsolute(b)
+	if err != nil {
+		return err
+	}
 	left, err := Resolve(a)
 	if err != nil {
 		return err

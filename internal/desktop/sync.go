@@ -40,6 +40,23 @@ func (a *App) renderSync(c *ui.Context) {
 			}
 		})
 
+		profile := a.svc.Profile()
+		for _, result := range profile.LastSourceResults {
+			MutedText(c, t, statusText(result.Status)+" · "+result.Path+" "+result.Message)
+		}
+		if !profile.LastBackgroundSync.IsZero() {
+			SubtleText(c, t, "最近后台同步 "+profile.LastBackgroundSync.Local().Format("2006-01-02 15:04"))
+			for _, result := range profile.LastBackgroundResults {
+				MutedText(c, t, statusText(result.Status)+" · "+result.Path+" "+result.Message)
+			}
+			if ShadButton(c, t, "重试同步链接", "outline").Clicked() {
+				selected := profile.SelectedSkillIDs
+				a.startJobLocked("重试同步链接", func() ([]skills.Result, error) {
+					return a.svc.SetSyncSelection(selected)
+				}, nil)
+			}
+		}
+
 		if a.busy {
 			ShadAlert(c, t, "正在执行后台任务", a.progress.Text(), "accent")
 		}
@@ -142,7 +159,7 @@ func (a *App) renderSyncRow(c *ui.Context, t Theme, check skills.CheckResult) {
 }
 
 func (a *App) syncAllLocked() {
-	a.startJobLocked("同步全部", func() ([]skills.Result, error) {
-		return syncResults(a.svc.Sync(skills.SyncOptions{})), nil
+	a.startJobLocked("检查并同步", func() ([]skills.Result, error) {
+		return syncResults(a.svc.SyncSelection(skills.SyncOptions{})), nil
 	}, func() { a.checks = a.svc.Check(nil, nil) })
 }

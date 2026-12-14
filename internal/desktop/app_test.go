@@ -48,15 +48,13 @@ func newTestApp(t *testing.T) *App {
 		t.Fatalf("install: %s %s", results[0].Status, results[0].Message)
 	}
 	app := &App{
-		svc:            svc,
-		started:        true,
-		themePreset:    DefaultThemePreset,
-		theme:          LightTheme(),
-		installSkills:  map[string]bool{},
-		installTargets: map[string]bool{},
+		svc:           svc,
+		started:       true,
+		themePreset:   DefaultThemePreset,
+		theme:         LightTheme(),
+		installSkills: map[string]bool{},
 	}
 	app.installSkills[skill.ID] = true
-	app.installTargets[target.ID] = true
 	app.mu.Lock()
 	app.reloadLocked()
 	app.checks = svc.Check(nil, nil)
@@ -227,9 +225,8 @@ func TestAutoDiscoverIfEmptyOnStartup(t *testing.T) {
 	defer svc.Close()
 
 	app := &App{
-		svc:            svc,
-		installSkills:  map[string]bool{},
-		installTargets: map[string]bool{},
+		svc:           svc,
+		installSkills: map[string]bool{},
 	}
 	env := agentdirs.Env{GOOS: "linux", Home: home, Getenv: func(string) string { return "" }}
 

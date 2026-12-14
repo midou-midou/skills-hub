@@ -7,6 +7,7 @@ import (
 )
 
 func TestStoreEnforcesSingleWriter(t *testing.T) {
+	t.Setenv("SKILLS_HUB_CONFIG_DIR", t.TempDir())
 	root := t.TempDir()
 	first, err := OpenStore(root)
 	if err != nil {
@@ -19,6 +20,7 @@ func TestStoreEnforcesSingleWriter(t *testing.T) {
 }
 
 func TestStorePreservesCorruptState(t *testing.T) {
+	t.Setenv("SKILLS_HUB_CONFIG_DIR", t.TempDir())
 	root := t.TempDir()
 	metadata := filepath.Join(root, MetadataDirName)
 	if err := os.MkdirAll(metadata, 0700); err != nil {

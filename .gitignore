@@ -6,6 +6,7 @@ build/
 *.dylib
 *.test
 *.out
+vendor/
 
 # Python cache (spec-kit helper scripts)
 __pycache__/

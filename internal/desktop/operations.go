@@ -55,6 +55,8 @@ func statusText(status skills.Status) string {
 		return "无变化"
 	case skills.StatusPermissionDenied:
 		return "权限不足"
+	case skills.StatusAuthorizationPending:
+		return "待授权"
 	case skills.StatusAuthorizationCancel:
 		return "已取消授权"
 	case skills.StatusConflict:
@@ -79,7 +81,7 @@ func statusBadgeVariant(status skills.Status) string {
 		return "success"
 	}
 	switch status {
-	case skills.StatusConflict, skills.StatusPermissionDenied, skills.StatusAuthorizationCancel, skills.StatusNeedsRecovery:
+	case skills.StatusConflict, skills.StatusPermissionDenied, skills.StatusAuthorizationPending, skills.StatusAuthorizationCancel, skills.StatusNeedsRecovery:
 		return "warning"
 	case skills.StatusRetry:
 		return "info"
@@ -94,7 +96,7 @@ func statusColor(c *ui.Context, status skills.Status) ui.Color {
 		return theme.Success
 	}
 	switch status {
-	case skills.StatusConflict, skills.StatusPermissionDenied, skills.StatusAuthorizationCancel:
+	case skills.StatusConflict, skills.StatusPermissionDenied, skills.StatusAuthorizationPending, skills.StatusAuthorizationCancel:
 		return theme.Warning
 	default:
 		return theme.Danger

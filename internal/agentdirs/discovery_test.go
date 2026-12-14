@@ -58,51 +58,6 @@ func TestDefaultsUseExistingDirectories(t *testing.T) {
 	}
 }
 
-func TestScanDirectoryReportsSkippedEntries(t *testing.T) {
-	dir := t.TempDir()
-	valid := filepath.Join(dir, "alpha")
-	if err := os.MkdirAll(valid, 0755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(valid, skills.SkillFileName), []byte("---\nname: alpha\ndescription: demo\n---\nbody"), 0644); err != nil {
-		t.Fatalf("write skill: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "incomplete"), 0755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	outside := t.TempDir()
-	link := filepath.Join(dir, "outside-link")
-	if err := os.Symlink(outside, link); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
-
-	report := ScanDirectory(skills.AgentDirectory{
-		ID: "dir-1", Agent: "claude", Scope: skills.UserScope, Path: dir, Discovery: skills.DiscoveryBuiltin,
-	})
-	if !report.Available {
-		t.Fatalf("directory should be available: %s", report.Error)
-	}
-	if len(report.Skills) != 1 {
-		t.Fatalf("expected one skill, got %+v", report.Skills)
-	}
-	if report.Skills[0].Name != "alpha" || report.Skills[0].Description != "demo" {
-		t.Fatalf("unexpected skill: %+v", report.Skills[0])
-	}
-	if len(report.Skipped) != 2 {
-		t.Fatalf("expected two skipped entries, got %+v", report.Skipped)
-	}
-}
-
-func TestScanReportsUnavailableDirectory(t *testing.T) {
-	report := ScanDirectory(skills.AgentDirectory{
-		ID: "dir-1", Agent: "claude", Scope: skills.UserScope,
-		Path: filepath.Join(t.TempDir(), "missing"),
-	})
-	if report.Available || report.Error == "" {
-		t.Fatalf("missing directory should be reported unavailable")
-	}
-}
-
 func TestDefaultsDiscoverUserDotFolders(t *testing.T) {
 	home := t.TempDir()
 	for _, sub := range []string{

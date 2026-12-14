@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +30,10 @@ type Store struct {
 // loads the version file. A damaged version file is preserved next to the
 // metadata and reported through Recovered instead of being overwritten.
 func OpenStore(root string) (*Store, error) {
+	root, err := platform.CleanAbsolute(root)
+	if err != nil {
+		return nil, err
+	}
 	resolved, err := platform.Resolve(root)
 	if err != nil {
 		return nil, err
@@ -40,7 +45,14 @@ func OpenStore(root string) (*Store, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("skills repository source is not a directory: %s", resolved)
 	}
-	metadata := filepath.Join(resolved, MetadataDirName)
+	config, err := ConfigDir()
+	if err != nil {
+		return nil, err
+	}
+	metadata := filepath.Join(config, "sources", fmt.Sprintf("%x", sha256.Sum256([]byte(resolved))))
+	if err := platform.Separate(resolved, metadata); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(metadata, 0700); err != nil {
 		return nil, err
 	}
@@ -53,9 +65,17 @@ func OpenStore(root string) (*Store, error) {
 		return nil, fmt.Errorf("repository is locked; verify other instances before recovering writer.lock: %w", err)
 	}
 	fmt.Fprintf(lock, "pid=%d started=%s\n", os.Getpid(), time.Now().Format(time.RFC3339))
-	s := &Store{root: resolved, metadata: metadata, lock: lock, State: State{FormatVersion: FormatVersion, RepoSource: resolved}}
+	s := &Store{root: resolved, metadata: metadata, lock: lock, State: State{FormatVersion: FormatVersion, RepoSource: resolved, Profile: SourceProfile{RemoteCheckIntervalMinutes: DefaultRemoteCheckIntervalMinutes}}}
 	file := filepath.Join(metadata, StateFileName)
 	data, err := os.ReadFile(file)
+	legacy := false
+	if errors.Is(err, os.ErrNotExist) {
+		legacyPath := filepath.Join(resolved, MetadataDirName, StateFileName)
+		if pathErr := platform.EnsureWithin(resolved, legacyPath); pathErr == nil {
+			data, err = os.ReadFile(legacyPath)
+			legacy = err == nil
+		}
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
 	}
@@ -76,14 +96,27 @@ func OpenStore(root string) (*Store, error) {
 	if err != nil {
 		s.Recovered = true
 		backup := filepath.Join(metadata, fmt.Sprintf("versions.corrupt-%d.json", time.Now().UnixNano()))
-		if moveErr := os.Rename(file, backup); moveErr == nil {
+		if legacy {
+			if publishErr := platform.Publish(backup, data); publishErr == nil {
+				s.CorruptBackup = backup
+			}
+		} else if moveErr := os.Rename(file, backup); moveErr == nil {
 			s.CorruptBackup = backup
 		}
-		s.State = State{FormatVersion: FormatVersion, RepoSource: resolved}
+		s.State = State{FormatVersion: FormatVersion, RepoSource: resolved, Profile: SourceProfile{RemoteCheckIntervalMinutes: DefaultRemoteCheckIntervalMinutes}}
 		return s, nil
+	}
+	if s.State.Profile.RemoteCheckIntervalMinutes == 0 {
+		s.State.Profile.RemoteCheckIntervalMinutes = DefaultRemoteCheckIntervalMinutes
 	}
 	if s.State.RepoSource == "" {
 		s.State.RepoSource = resolved
+	}
+	if legacy {
+		if err := s.Save(); err != nil {
+			_ = s.Close()
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -99,6 +132,12 @@ func (s *Store) Snapshot() State {
 }
 
 func cloneState(st State) State {
+	st.Profile.LastBackgroundResults = append([]Result(nil), st.Profile.LastBackgroundResults...)
+	st.Profile.LastSourceResults = append([]Result(nil), st.Profile.LastSourceResults...)
+	st.Profile.SelectedSkillIDs = append([]string(nil), st.Profile.SelectedSkillIDs...)
+	st.Profile.EligibleTargetIDs = append([]string(nil), st.Profile.EligibleTargetIDs...)
+	st.Profile.LastSkillManifest = append([]string(nil), st.Profile.LastSkillManifest...)
+
 	st.Skills = append([]Skill(nil), st.Skills...)
 	st.Versions = append([]Version(nil), st.Versions...)
 	for i := range st.Versions {

@@ -34,7 +34,7 @@ func TestInstallIsIdempotentAcrossTargets(t *testing.T) {
 	}
 }
 
-func TestInstallConflictRequiresConfirmationAndKeepsBackup(t *testing.T) {
+func TestInstallPreservesConflictingDirectory(t *testing.T) {
 	svc := newTestService(t)
 	skill := mustAddRepoSkill(t, svc, "alpha", "", nil)
 	target := addTarget(t, svc, "agent-a")
@@ -56,24 +56,14 @@ func TestInstallConflictRequiresConfirmationAndKeepsBackup(t *testing.T) {
 	}
 
 	results = svc.Install(InstallOptions{SkillIDs: []string{skill.ID}, TargetIDs: []string{target.ID}, Replace: true})
-	if results[0].Status != StatusOK {
-		t.Fatalf("replace install failed: %s %s", results[0].Status, results[0].Message)
+	if results[0].Status != StatusConflict || results[0].BackupPath != "" {
+		t.Fatalf("existing target must remain protected: %+v", results[0])
 	}
-	requireLink(t, existing, svc.SkillDir(skill))
-	if results[0].BackupPath == "" {
-		t.Fatalf("expected a backup path")
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("conflicting directory was modified: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(results[0].BackupPath, "keep.txt")); err != nil {
-		t.Fatalf("original content not preserved in backup: %v", err)
-	}
-
-	uninstall := svc.Uninstall(skill.ID, target.ID)
-	if uninstall.Status != StatusOK {
-		t.Fatalf("uninstall failed: %s %s", uninstall.Status, uninstall.Message)
-	}
-	requireNoLink(t, existing)
 	if len(svc.Installations(skill.ID)) != 0 {
-		t.Fatalf("installation record not removed")
+		t.Fatal("unexpected installation record")
 	}
 }
 

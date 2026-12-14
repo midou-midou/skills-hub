@@ -5,7 +5,7 @@ import (
 )
 
 // DefaultThemePreset is the built-in default shadcn/ui solid theme preset.
-const DefaultThemePreset = "zinc"
+const DefaultThemePreset = "celadon"
 
 // ThemePreset defines one of the 7 built-in low-saturation solid color themes.
 type ThemePreset struct {
@@ -180,6 +180,9 @@ func FindPreset(id string) ThemePreset {
 			return preset
 		}
 	}
+	if id != DefaultThemePreset {
+		return FindPreset(DefaultThemePreset)
+	}
 	return builtinPresets[0]
 }
 
@@ -226,11 +229,11 @@ type Theme struct {
 	WarningSoft   ui.Color
 	WarningBorder ui.Color
 
-	Danger        ui.Color
-	DangerHover   ui.Color
-	DangerSoft    ui.Color
-	DangerBorder  ui.Color
-	DangerFg      ui.Color
+	Danger       ui.Color
+	DangerHover  ui.Color
+	DangerSoft   ui.Color
+	DangerBorder ui.Color
+	DangerFg     ui.Color
 
 	Info       ui.Color
 	InfoSoft   ui.Color

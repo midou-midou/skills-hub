@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 
@@ -27,27 +28,10 @@ func (a *App) renderInstall(c *ui.Context) {
 			if ShadButton(c, t, "刷新预览", "secondary").Clicked() {
 				a.refreshInstallPreviewLocked()
 			}
-			if ShadButtonIcon(c, t, iconInstall, "安装选定", "primary").Clicked() {
+			if ShadButtonIcon(c, t, iconInstall, "保存同步选择", "primary").Clicked() {
 				a.executeInstallLocked()
 			}
 		})
-
-		// Replace option strip
-		ui.Row(c).
-			FillWidth().
-			Background(t.Card).
-			Border(1, t.Border).
-			Radius(RadiusM).
-			PaddingX(14).
-			PaddingY(9).
-			Gap(SpacingM).
-			AlignItems(ui.Center).
-			Children(func() {
-				ui.Checkbox(c, &a.installReplace, "允许替换冲突目标（替换前在同一父目录保留可恢复备份）")
-				ui.Spacer(c).Grow(1)
-				skillsIDs, targetIDs := a.selectedInstallIDsLocked()
-				OutlineTag(c, t, fmt.Sprintf("已选 %d Skill × %d 目标", len(skillsIDs), len(targetIDs)))
-			})
 
 		if a.installMessage != "" {
 			ShadAlert(c, t, "", a.installMessage, "warning")
@@ -111,53 +95,17 @@ func (a *App) renderInstallSkills(c *ui.Context, t Theme) {
 }
 
 func (a *App) renderInstallTargets(c *ui.Context, t Theme) {
+	ids := a.svc.Profile().EligibleTargetIDs
 	Card(c, t).Width(280).FillHeight().Padding(14).Gap(SpacingS).Children(func() {
-		ui.Row(c).FillWidth().Gap(SpacingXS).AlignItems(ui.Center).Children(func() {
-			SectionHeader(c, t, "安装目标").Grow(1)
-			if ShadButtonSm(c, t, "全选", "ghost").Clicked() {
-				for _, target := range a.targets {
-					a.installTargets[target.ID] = true
-				}
+		SectionHeader(c, t, "具备同步资格的目录")
+		for _, target := range a.targets {
+			if slices.Contains(ids, target.ID) {
+				SubtleText(c, t, target.Path).Ellipsis(target.Path)
 			}
-			if ShadButtonSm(c, t, "清空", "ghost").Clicked() {
-				a.installTargets = map[string]bool{}
-			}
-		})
-		DividerThemed(c, t)
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				for _, target := range a.targets {
-					target := target
-					checked := a.installTargets[target.ID]
-					bg := t.Card2
-					border := t.Border
-					if checked {
-						bg = t.AccentSoft
-						border = t.AccentBorder
-					}
-					ui.Column(c).
-						FillWidth().
-						PaddingX(10).
-						PaddingY(8).
-						Gap(3).
-						Radius(RadiusM).
-						Background(bg).
-						Border(1, border).
-						Children(func() {
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-								ui.Checkbox(c, &checked, target.Agent)
-								a.installTargets[target.ID] = checked
-								ui.Spacer(c).Grow(1)
-								OutlineTag(c, t, scopeText(target.Scope))
-							})
-							SubtleText(c, t, target.Path).Ellipsis(target.Path)
-						})
-				}
-				if len(a.targets) == 0 {
-					MutedText(c, t, "没有可用目标，请到“目录与项目”添加。")
-				}
-			})
-		})
+		}
+		if len(ids) == 0 {
+			MutedText(c, t, "请到“目录与项目”授予目录同步资格。")
+		}
 	})
 }
 
@@ -172,7 +120,7 @@ func (a *App) renderInstallPreview(c *ui.Context, t Theme) {
 		DividerThemed(c, t)
 		if len(a.installPreview) == 0 {
 			ui.Column(c).Grow(1).Center().Children(func() {
-				MutedText(c, t, "勾选左侧 Skills 与目标后，点击“刷新预览”核验每个最终目标路径。")
+				MutedText(c, t, "勾选左侧 Skills 后，点击“刷新预览”核验每个最终目标路径。")
 			})
 		} else {
 			ui.Scroll(c).Grow(1).FillWidth().Children(func() {
@@ -247,11 +195,6 @@ func (a *App) renderInstalledLinksCard(c *ui.Context, t Theme) {
 								OutlineTag(c, t, targetLabel)
 								MutedText(c, t, record.LinkPath).Grow(1).Ellipsis(record.LinkPath)
 								StatusBadge(c, t, installStateText(record.State), installStateColor(record.State))
-								if ShadButtonSm(c, t, "卸载", "outline").Clicked() {
-									a.startJobLocked("卸载", func() ([]skills.Result, error) {
-										return []skills.Result{a.svc.Uninstall(record.SkillID, record.TargetID)}, nil
-									}, nil)
-								}
 							})
 					}
 				})
@@ -283,52 +226,26 @@ func (a *App) selectedInstallIDsLocked() ([]string, []string) {
 			skillsIDs = append(skillsIDs, id)
 		}
 	}
-	for id, on := range a.installTargets {
-		if on {
-			targetIDs = append(targetIDs, id)
-		}
-	}
+	targetIDs = a.svc.Profile().EligibleTargetIDs
 	return skillsIDs, targetIDs
 }
 
 func (a *App) refreshInstallPreviewLocked() {
 	skillsIDs, targetIDs := a.selectedInstallIDsLocked()
 	if len(skillsIDs) == 0 || len(targetIDs) == 0 {
-		a.installMessage = "请选择至少一个 Skill 和一个目标"
+		a.installMessage = ""
+		a.installPreview = nil
 		return
 	}
 	a.installMessage = ""
 	a.installPreview = a.svc.PreviewInstall(skillsIDs, targetIDs)
-	conflicts := 0
-	for _, preview := range a.installPreview {
-		if preview.NeedsConfirm {
-			conflicts++
-		}
-	}
-	if conflicts > 0 && !a.installReplace {
-		a.installMessage = fmt.Sprintf("%d 个目标存在冲突，勾选“允许替换冲突目标”后才能覆盖", conflicts)
-	}
 }
-
 func (a *App) executeInstallLocked() {
-	skillsIDs, targetIDs := a.selectedInstallIDsLocked()
-	if len(skillsIDs) == 0 || len(targetIDs) == 0 {
-		a.installMessage = "请选择至少一个 Skill 和一个目标"
-		return
-	}
-	replace := a.installReplace
-	previews := a.svc.PreviewInstall(skillsIDs, targetIDs)
-	for _, preview := range previews {
-		if preview.NeedsConfirm && !replace {
-			a.installMessage = "存在冲突目标，请勾选“允许替换冲突目标”后重试"
-			a.installPreview = previews
-			return
-		}
-	}
+	skillsIDs, _ := a.selectedInstallIDsLocked()
 	a.installMessage = ""
-	a.startJobLocked("安装", func() ([]skills.Result, error) {
-		return a.svc.Install(skills.InstallOptions{SkillIDs: skillsIDs, TargetIDs: targetIDs, Replace: replace}), nil
+	a.startJobLocked("保存同步选择", func() ([]skills.Result, error) {
+		return a.svc.SetSyncSelection(skillsIDs)
 	}, func() {
-		a.installPreview = a.svc.PreviewInstall(skillsIDs, targetIDs)
+		a.refreshInstallPreviewLocked()
 	})
 }

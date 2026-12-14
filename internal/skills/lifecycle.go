@@ -3,6 +3,7 @@ package skills
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"skills-hub/internal/platform"
@@ -10,7 +11,7 @@ import (
 
 // Rename changes a skill's directory and display name while keeping its stable
 // ID, then rebinds managed links. Failures are reported per target.
-func (s *Service) Rename(skillID, newName string, replace bool) []Result {
+func (s *Service) Rename(skillID, newName string, _ bool) []Result {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	store, err := s.Store()
@@ -39,20 +40,10 @@ func (s *Service) Rename(skillID, newName string, replace bool) []Result {
 	if err != nil {
 		return []Result{{Action: "rename", SkillID: skillID, SkillName: skill.Name, Path: newDir, Status: StatusFailed, Message: err.Error()}}
 	}
-	backup := ""
 	if kind != platform.KindMissing {
-		if !replace {
-			return []Result{{Action: "rename", SkillID: skillID, SkillName: skill.Name, Path: newDir, Status: StatusConflict, Message: "目标名称已被占用", Recovery: "确认替换或选择其他名称"}}
-		}
-		backup, err = s.moveToBackupWithAuth(newDir)
-		if err != nil {
-			return []Result{{Action: "rename", SkillID: skillID, SkillName: skill.Name, Path: newDir, Status: statusFor(err), Message: err.Error()}}
-		}
+		return []Result{{Action: "rename", SkillID: skillID, SkillName: skill.Name, Path: newDir, Status: StatusConflict, Message: "目标名称已被占用", Recovery: "选择其他名称"}}
 	}
 	if err := os.Rename(oldDir, newDir); err != nil {
-		if backup != "" {
-			_ = restoreBackup(backup, newDir)
-		}
 		return []Result{{Action: "rename", SkillID: skillID, SkillName: skill.Name, Path: oldDir, Status: statusFor(err), Message: err.Error()}}
 	}
 	results := []Result{{Action: "rename", SkillID: skillID, SkillName: newName, Path: newDir, Status: StatusOK, Message: "已改名"}}
@@ -86,29 +77,36 @@ func (s *Service) Rename(skillID, newName string, replace bool) []Result {
 			continue
 		}
 		switch info.State {
-		case platform.LinkHealthy:
-			if !platform.SamePath(info.Resolved, oldDir) {
+		case platform.LinkHealthy, platform.LinkBroken:
+			if !platform.SamePath(info.Resolved, record.ExpectedTarget) {
 				result.Status = StatusConflict
 				result.Message = "链接已指向其他位置"
-				result.Recovery = "重新安装以更新链接"
 				results = append(results, result)
 				continue
 			}
+		case platform.LinkMissing:
+		default:
+			result.Status = StatusConflict
+			result.Message = "目标已不是受管链接"
+			results = append(results, result)
+			continue
+		}
+		if !platform.SamePath(newLink, record.LinkPath) {
+			kind, err := platform.StatKind(newLink)
+			if err != nil || kind != platform.KindMissing {
+				result.Status = StatusConflict
+				result.Message = "新目标路径不可用"
+				results = append(results, result)
+				continue
+			}
+		}
+		if info.State != platform.LinkMissing {
 			if err := s.removeLinkWithAuth(record.LinkPath, store.Root()); err != nil {
 				result.Status = statusFor(err)
 				result.Message = err.Error()
 				results = append(results, result)
 				continue
 			}
-		case platform.LinkBroken:
-			_ = s.removeLinkWithAuth(record.LinkPath, store.Root())
-		case platform.LinkMissing:
-		default:
-			result.Status = StatusConflict
-			result.Message = "目标已不是受管链接"
-			result.Recovery = "重新安装以更新链接"
-			results = append(results, result)
-			continue
 		}
 		if err := s.createLinkWithAuth(newLink, newDir, store.Root()); err != nil {
 			result.Status = statusFor(err)
@@ -139,6 +137,7 @@ func (s *Service) Rename(skillID, newName string, replace bool) []Result {
 			if st.Skills[i].ID == skillID {
 				st.Skills[i].Name = newName
 				st.Skills[i].RelativePath = newName
+				st.Skills[i].Source = newDir
 			}
 		}
 		for i := range st.Installations {
@@ -157,7 +156,6 @@ func (s *Service) Rename(skillID, newName string, replace bool) []Result {
 		results = append(results, Result{Action: "rename", SkillID: skillID, SkillName: newName, Path: newDir, Status: StatusRecordFailure, Message: err.Error(), Recovery: "检查并重新同步安装目标"})
 		return results
 	}
-	results[0].BackupPath = backup
 	return results
 }
 
@@ -212,6 +210,7 @@ func (s *Service) Delete(skillID string) []Result {
 			}
 		}
 		st.Skills = kept
+		st.Profile.SelectedSkillIDs = slices.DeleteFunc(st.Profile.SelectedSkillIDs, func(id string) bool { return id == skillID })
 		versions := st.Versions[:0]
 		for _, version := range st.Versions {
 			if version.SkillID != skillID {

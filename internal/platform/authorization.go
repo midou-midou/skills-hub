@@ -44,6 +44,13 @@ var (
 	ErrAuthorizationUnavailable = errors.New("authorization unavailable")
 )
 
+// BackgroundAuthorizer records that a protected operation needs a foreground retry.
+type BackgroundAuthorizer struct{}
+
+var ErrAuthorizationPending = errors.New("authorization pending")
+
+func (BackgroundAuthorizer) Authorize(Request) error { return ErrAuthorizationPending }
+
 // SystemAuthorizer requests approval from the operating system for one
 // operation at a time and never for a batch.
 type SystemAuthorizer struct{}

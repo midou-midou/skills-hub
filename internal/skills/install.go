@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -29,7 +30,14 @@ func (s *Service) Targets() []Target {
 	var targets []Target
 	seen := map[string]bool{}
 	for _, dir := range config.Directories {
-		key := strings.ToLower(filepath.Clean(dir.Path))
+		actual := dir.Path
+		if resolved, err := platform.Resolve(actual); err == nil {
+			actual = resolved
+		}
+		key := filepath.Clean(actual)
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
 		if seen[key] {
 			continue
 		}
@@ -39,7 +47,7 @@ func (s *Service) Targets() []Target {
 			Agent:     dir.Agent,
 			Scope:     dir.Scope,
 			ProjectID: dir.ProjectID,
-			Path:      dir.Path,
+			Path:      actual,
 			ReadOnly:  dir.ReadOnly,
 		})
 	}
@@ -82,7 +90,7 @@ type InstallPreview struct {
 	ReadOnly     bool
 }
 
-// InstallOptions selects skills and targets; Replace confirms conflicts.
+// InstallOptions selects skills and targets. Existing external paths are protected.
 type InstallOptions struct {
 	SkillIDs  []string
 	TargetIDs []string
@@ -115,12 +123,12 @@ func (s *Service) PreviewInstall(skillIDs, targetIDs []string) []InstallPreview 
 			}
 			preview.Managed = s.ownsTarget(skill, target, info, skillDir)
 			switch {
-			case info.State == platform.LinkHealthy && platform.SamePath(info.Resolved, skillDir):
+			case info.State == platform.LinkHealthy && preview.Managed:
 				preview.State = InstallHealthy
 				preview.StateText = "已安装"
 			case info.State == platform.LinkHealthy:
 				preview.State = InstallConflict
-				preview.StateText = "冲突：链接指向其他位置"
+				preview.StateText = "冲突：目标链接归属未确认"
 				preview.NeedsConfirm = true
 			case info.State == platform.LinkMissing:
 				preview.State = InstallMissing
@@ -182,7 +190,7 @@ func (s *Service) Install(opts InstallOptions) []Result {
 	return results
 }
 
-func (s *Service) installOne(store *Store, skill Skill, skillDir string, target Target, linkPath string, replace bool) Result {
+func (s *Service) installOne(store *Store, skill Skill, skillDir string, target Target, linkPath string, _ bool) Result {
 	result := Result{
 		Action:     "install",
 		SkillID:    skill.ID,
@@ -200,6 +208,11 @@ func (s *Service) installOne(store *Store, skill Skill, skillDir string, target 
 	}
 	if err := platform.EnsureWithin(store.Root(), skillDir); err != nil {
 		result.Status = StatusFailed
+		result.Message = err.Error()
+		return result
+	}
+	if err := platform.Separate(store.Root(), target.Path); err != nil {
+		result.Status = StatusConflict
 		result.Message = err.Error()
 		return result
 	}
@@ -226,7 +239,7 @@ func (s *Service) installOne(store *Store, skill Skill, skillDir string, target 
 	managed := s.ownsTarget(skill, target, info, skillDir)
 	revision := s.revisionPointer(skill.ID)
 
-	if info.State == platform.LinkHealthy && platform.SamePath(info.Resolved, skillDir) {
+	if info.State == platform.LinkHealthy && managed {
 		if err := s.commitInstallation(store, Installation{
 			SkillID: skill.ID, TargetID: target.ID, Agent: target.Agent, Scope: target.Scope,
 			LinkPath: linkPath, ExpectedTarget: skillDir, VerifiedRevision: revision,
@@ -242,10 +255,10 @@ func (s *Service) installOne(store *Store, skill Skill, skillDir string, target 
 	}
 	needsReplace := info.State != platform.LinkMissing
 	needsConfirm := (needsReplace && !managed) || info.State == platform.LinkDirectory || info.State == platform.LinkFile
-	if needsConfirm && !replace {
+	if needsConfirm {
 		result.Status = StatusConflict
 		result.Message = conflictText(info)
-		result.Recovery = "确认替换已有目标后重试"
+		result.Recovery = "保留已有目标，请检查冲突路径后重试"
 		return result
 	}
 
@@ -483,7 +496,7 @@ func (s *Service) uninstallRecord(store *Store, skill Skill, target Target, reco
 		result.Recovery = "检查该目标后手动处理"
 		return result
 	}
-	if info.State == platform.LinkHealthy && !platform.SamePath(info.Resolved, record.ExpectedTarget) {
+	if !platform.SamePath(info.Resolved, record.ExpectedTarget) {
 		result.Status = StatusConflict
 		result.Message = "链接已指向其他位置，归属核验失败"
 		result.Recovery = "确认该链接后手动处理"
@@ -541,7 +554,7 @@ func (s *Service) ownsTarget(skill Skill, target Target, info platform.LinkInfo,
 	if info.State == platform.LinkHealthy {
 		return platform.SamePath(info.Resolved, skillDir)
 	}
-	return info.State == platform.LinkMissing || info.State == platform.LinkBroken
+	return info.State == platform.LinkMissing || (info.State == platform.LinkBroken && platform.SamePath(info.Resolved, skillDir))
 }
 
 func (s *Service) installation(skillID, targetID string) (Installation, bool) {

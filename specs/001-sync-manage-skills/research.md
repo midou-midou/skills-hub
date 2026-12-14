@@ -1,46 +1,55 @@
 # 技术研究
 
-## 桌面运行时
+## 桌面运行时与后台运行
 
-**Decision** 采用 MyGo 原生 UI。首轮 Windows 11 amd64、Linux amd64 GTK 3 为验收环境，应用初始化时锁定依赖版本。
+**Decision** 采用 MyGo v0.11.1（Go 1.27.4）原生 UI，首轮验收环境为 Windows 11 amd64 与 Linux amd64 GTK 3。应用支持无界面启动参数（`--headless`），点击主窗口关闭按钮时隐藏窗口并最小化到后台继续运行，通过系统托盘或应用入口提供“打开主窗口”和“退出”操作。
 
-**Rationale** MyGo 文档明确原生项目采用 Go，Linux 使用 GTK 3。后台扫描与批量操作通过进度事件更新界面。[MyGo 入门](https://mygo.run/docs/getting-started)
+**Rationale** MyGo 原生应用使用 Go 编写，无需额外的 WebView 或前端构建链。后台常驻模式使源目录监听、15 分钟本地定时同步和远端仓库只读状态检查在关闭窗口后仍可持续执行，且明确退出时统一释放监听器与定时器。
 
-**Alternatives considered** MyGo WebView 会增加前端工具及平台运行时依赖。
+**Alternatives considered** MyGo WebView 会增加前端工具及平台运行时依赖；将后台服务拆分为独立守护进程会增加双端安装、IPC 与权限同步复杂度。
 
-## Agent 目录与 PromptHub
+## 源仓库边界与目录同步资格
 
-**Decision** 内置可核实的 Agent 路径规则，保留用户级和项目级区分，并允许登记任意 Agent 的实际目录。扫描限定当前用户规则及选定项目和自定义目录，展示只读、内置和无法访问状态。
+**Decision** 技能库仅以用户指定的本地源文件夹为唯一内容来源，彻底移除对用户级和项目级目录已有安装的扫描与导入逻辑。内置可核实的 Agent 目录规则（参考 PromptHub 的 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 及默认路径）仅用于解析统一目标设置中的候选路径。目录同步资格与 Skill 勾选状态按源持久化，同一份勾选统一应用到当前源全部具备资格的目录。
 
-**Rationale** 本地 PromptHub 的 skill-installer-agent-discovery.ts 按平台枚举扫描根并保留只读发现。skill-repo-sync.ts 比较正文、元数据、目录指纹。skill-platform-symlink-reconciliation.ts 校验安装记录和链接归属后修复。上述文件位于 PromptHub 的 apps/desktop/src/main/services/。
+**Rationale** 避免误接管或破坏用户已有独立安装，简化分发心智模型：用户只需维护一份目录资格配置和一份 Skill 勾选清单。
 
-**Alternatives considered** 全盘递归扫描会扩大访问范围且难以判定目录属于哪个 Agent。
+**Alternatives considered** 扫描目标目录并自动导入会破坏源与目标的清晰边界，且容易引发同名冲突与误删除。
 
-## 目录链接与权限
+## 目录链接、冲突保护与权限
 
-**Decision** Windows 使用系统 cmd.exe 固定调用 mklink /D，Linux 用 os.Symlink。Windows 只允许经过验证且能安全传递给 cmd 的绝对路径，路径展开或解析存在歧义时报告具体路径。对空格、中文和命令元字符做平台测试。安装后读取链接并核验解析目标。Windows 需要时用 UAC 启动限定单项操作的辅助进程。Linux 在系统具备合适授权机制时使用受限辅助进程，否则指明所缺权限并允许用户修正后重试。
+**Decision** Windows 使用系统 `cmd.exe` 固定参数调用 `mklink /D`，Linux 使用 `os.Symlink`。分发前校验最终目标路径：若目标已占用且无法通过本应用分发记录核验归属，直接报告冲突并保留原路径与内容，禁止覆盖、接管或移入备份。链接归属核验同时支持有效链接与断链（核对记录路径与链接指向）。需要额外权限时仅对当前操作请求系统授权（Windows UAC 辅助进程 / Linux 受限授权或明确提示），无界面期间需要额外权限的操作记录为待处理，待打开窗口后由用户手动重试。
 
-**Rationale** 真实目录符号链接覆盖整个 Skill，保留正文和附件的共享更新。[Microsoft mklink 文档](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/mklink)
+**Rationale** 真实目录符号链接覆盖整个 Skill 正文及附属文件；严格的冲突保护保证零无关内容丢失，符合章程最小权限与系统盘读写约束。
 
-**Alternatives considered** Windows junction 和独立副本改变安装语义。PowerShell 并非 mklink 的运行依赖。
+**Alternatives considered** Windows junction 和文件复制会改变链接语义；自动备份并替换目标违背不触碰已有独立安装的规格要求。
 
-## 内容版本和恢复
+## 内容版本（MD5）与管理记录存放位置
 
-**Decision** 对普通文件计算 MD5，对按 UTF-8 相对路径排序、以长度界定边界的路径与文件 MD5 序列再计算整体 MD5。统一路径分隔符，保留名称大小写并验证目标平台冲突。版本文件写入同目录临时文件后由平台适配层发布，保留可恢复基线和待处理操作。单实例写锁与操作前复核减少并发冲突。
+**Decision** 对 Skill 内所有普通文件内容计算 MD5，对按 UTF-8 相对路径排序、带长度边界的路径与文件 MD5 序列计算整体 MD5，枚举顺序不影响结果。版本文件、源清单快照、勾选状态、远端检查状态与恢复记录统一保存在源文件夹之外的应用配置目录（Windows `%APPDATA%\skills-hub`，Linux `${XDG_CONFIG_HOME:-$HOME/.config}/skills-hub`），按源路径隔离存储，写入采用同目录临时文件原子替换。
 
-**Rationale** 摘要可识别内容及路径变化，记录能区分内容版本与链接结果。发布前后复核避免把并发编辑记为已同步。
+**Rationale** 将管理记录放在源文件夹之外，既避免在源文件夹内自触发文件系统监听，又避免污染 Git/SVN 源仓库的工作区状态（如产生未跟踪文件导致远端更新冲突）。
 
-**Alternatives considered** 修改时间无法可靠判断内容变化。仅记录 SKILL.md 摘要会遗漏附件。
+**Alternatives considered** 将管理目录放在源文件夹内会污染 Git/SVN 工作区，并在监听源目录时产生额外排除复杂度。
 
-## 文件边界
+## 源目录监听与本地定时同步
 
-**Decision** 导入仅复制经过核验的普通文件与目录。对于有效且解析到扫描范围内的 Skill 根链接，显示来源并在用户确认后扫描目标。Skill 内部链接及特殊文件报告并阻止不完整导入。写入前再次检查实际路径及目标归属，受保护目标操作由辅助进程独立验证。
+**Decision** 使用跨平台文件监听与防抖机制，仅追踪当前源中整项 Skill 目录的新增和删除（新增项须通过 `SKILL.md` 校验后以默认未勾选状态进入待选列表；删除项确认源根目录仍可访问后自动清理可核验受管链接，源整体不可访问时暂停清理）。应用运行期间，当当前源至少有一个具备同步资格的目录时，每 15 分钟运行一次本地定时同步，补建缺失的受管链接并核验状态。所有写入、勾选变更、定时同步与远端更新均经同一写入协调器串行化，定时到期时合并重叠请求。
 
-**Rationale** Agent 链接可被发现，分发范围仍限定在用户确认的目录内。移动同步根时保留旧根，直到新链接和版本记录均通过核验。
+**Rationale** 整项监听减少高频编辑抖动；源根目录可访问性守卫防止移动硬盘或网络盘短暂离线被误判为全部 Skill 删除；串行协调保证内容、链接与记录一致。
 
-**Alternatives considered** 无条件跟随链接会跨越已选边界。
+**Alternatives considered** 监听所有子文件变更并自动分发会频繁触发不必要的同步，与正文/附件变更需手动检查确认的规格冲突。
 
+## Git / SVN 源仓库识别、只读远端检查与手动更新
 
-### 目录规则初始化
+**Decision**
+1. **仓库类型识别**：指定、加载或切换源文件夹时，按就近归属规则只读检测源类型：检查源目录自身及就近父目录是否存在 `.git` 或 `.svn` 标记，并借助本机 `git rev-parse --show-toplevel` / `svn info --show-item wc-root` 确认仓库根目录；区分 `git`、`svn` 与 `plain`（普通本地目录）。若同时存在多种标记或归属存在歧义，展示明确提示且不对源外无关仓库执行更新。
+2. **定时只读远端检查**：对 `git` / `svn` 源仓库，按用户配置的间隔（默认 15 分钟，支持自定义并持久化，最小安全间隔 1 分钟）在独立定时器中执行只读命令，前台、最小化后台及无界面模式下均持续运行，切换源时取消或忽略旧源在途结果。
+   - **Git 只读检查**：先确认当前分支已配置上游追踪分支（`git rev-parse --abbrev-ref --symbolic-full-name @{u}`），再通过 `git ls-remote <remote> <upstream-branch>` 获取远端提交标识并与本地 `HEAD` 比对，不修改工作区或本地分支。
+   - **SVN 只读检查**：通过 `svn status -u --xml --non-interactive`（或对比本地修订号与 `svn info -r HEAD --show-item revision --non-interactive`）判断远端是否存在新修订，不修改本地工作副本。
+3. **手动触发更新**：仅当用户点击界面“更新”按钮后执行更新。更新前检查本地工作区是否存在未提交修改冲突或锁定；Git 采用 `git pull --ff-only`（不执行 `reset --hard` 或自动覆盖），SVN 采用 `svn update --non-interactive --accept postpone`。更新执行期间暂停/协调源目录自动监听，更新完成后统一刷新源清单，按既有规则处理新增（默认未勾选）、删除（自动清理受管链接）与修改（保留勾选、手动检查识别变更）。
+4. **安全调用与错误分类**：所有外部命令通过 `exec.CommandContext` 以独立参数数组调用并设置超时（检查默认 30 秒、更新默认 120 秒），禁止拼接 shell 脚本；通过 `exec.LookPath` 与退出码/标准错误分类报告：工具缺失、无远端/上游配置、网络失败或超时、认证/权限不足、本地修改冲突、工作副本锁定及命令执行失败。
 
-PromptHub 的 packages/shared/tests/agent-platform-definitions.test.ts 覆盖 Claude 的 CLAUDE_CONFIG_DIR、Codex 的 CODEX_HOME 及 Windows Codex 默认用户目录。以这些定义和测试为内置清单起点。优先使用有效的 Agent 专属覆盖路径，再检查平台默认路径。项目级规则按 Agent 明确登记，未知规则要求用户选定实际目录。验收覆盖共享目录去重，以及自动发现缺失时通过自定义目录继续安装。
+**Rationale** 使用本机 `git` / `svn` 客户端可直接复用用户已配置的 SSH 密钥、系统凭据管理器和 SVN 认证缓存，覆盖 Windows 与 Linux 双端；只读探测命令保证点击更新前本地源零改动；协调监听避免拉取中途半更新状态触发误删。
+
+**Alternatives considered** 内嵌纯 Go Git/SVN 库（如 `go-git`）无法完整支持 SVN 且容易与用户本机 SSH/凭据助手行为不一致；使用 `git fetch` 会写入 `.git` 元数据，不如 `git ls-remote` 纯粹只读。

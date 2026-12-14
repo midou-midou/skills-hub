@@ -3,6 +3,8 @@ package skills
 import (
 	"errors"
 	"time"
+
+	"skills-hub/internal/vcs"
 )
 
 const (
@@ -139,8 +141,45 @@ type Operation struct {
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
+const DefaultRemoteCheckIntervalMinutes = 15
+
+// SourceProfile stores preferences and remote state for one configured source.
+type SourceProfile struct {
+	SelectionSaved             bool             `json:"selectionSaved,omitempty"`
+	LastBackgroundSync         time.Time        `json:"lastBackgroundSync,omitempty"`
+	LastBackgroundResults      []Result         `json:"lastBackgroundResults,omitempty"`
+	LastSourceResults          []Result         `json:"lastSourceResults,omitempty"`
+	RepoType                   vcs.Kind         `json:"repoType,omitempty"`
+	RepoRoot                   string           `json:"repoRoot,omitempty"`
+	RemoteCheckIntervalMinutes int              `json:"remoteCheckIntervalMinutes,omitempty"`
+	SelectedSkillIDs           []string         `json:"selectedSkillIds,omitempty"`
+	EligibleTargetIDs          []string         `json:"eligibleTargetIds,omitempty"`
+	LastSkillManifest          []string         `json:"lastSkillManifest,omitempty"`
+	RemoteStatus               RemoteRepoStatus `json:"remoteStatus,omitempty"`
+}
+
+type RemoteCheckState string
+
+const (
+	RemoteNotApplicable    RemoteCheckState = "not_applicable"
+	RemoteUpToDate         RemoteCheckState = "up_to_date"
+	RemoteUpdatesAvailable RemoteCheckState = "updates_available"
+	RemoteChecking         RemoteCheckState = "checking"
+	RemoteUpdating         RemoteCheckState = "updating"
+	RemoteError            RemoteCheckState = "error"
+)
+
+type RemoteRepoStatus struct {
+	State     RemoteCheckState `json:"state,omitempty"`
+	CheckedAt time.Time        `json:"checkedAt,omitempty"`
+	UpdatedAt time.Time        `json:"updatedAt,omitempty"`
+	ErrorCode vcs.Code         `json:"errorCode,omitempty"`
+	Message   string           `json:"message,omitempty"`
+}
+
 // State is the persisted version file.
 type State struct {
+	Profile       SourceProfile  `json:"profile"`
 	FormatVersion int            `json:"formatVersion"`
 	RepoSource    string         `json:"repoSource,omitempty"`
 	Skills        []Skill        `json:"skills"`
@@ -153,17 +192,18 @@ type State struct {
 type Status string
 
 const (
-	StatusOK                  Status = "success"
-	StatusUnchanged           Status = "unchanged"
-	StatusPermissionDenied    Status = "permission-denied"
-	StatusAuthorizationCancel Status = "authorization-cancelled"
-	StatusConflict            Status = "conflict"
-	StatusBrokenLink          Status = "broken-link"
-	StatusSourceUnavailable   Status = "source-unavailable"
-	StatusRecordFailure       Status = "record-failure"
-	StatusNeedsRecovery       Status = "needs-recovery"
-	StatusRetry               Status = "retry"
-	StatusFailed              Status = "failed"
+	StatusOK                   Status = "success"
+	StatusUnchanged            Status = "unchanged"
+	StatusPermissionDenied     Status = "permission-denied"
+	StatusAuthorizationPending Status = "auth_pending"
+	StatusAuthorizationCancel  Status = "authorization-cancelled"
+	StatusConflict             Status = "conflict"
+	StatusBrokenLink           Status = "broken-link"
+	StatusSourceUnavailable    Status = "source-unavailable"
+	StatusRecordFailure        Status = "record-failure"
+	StatusNeedsRecovery        Status = "needs-recovery"
+	StatusRetry                Status = "retry"
+	StatusFailed               Status = "failed"
 )
 
 // Success reports whether the status counts as a completed operation.

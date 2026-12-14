@@ -1,10 +1,12 @@
 package skills
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -15,14 +17,16 @@ import (
 
 // Service coordinates configuration, the version file and platform writes.
 type Service struct {
-	mu         sync.Mutex
-	writeMu    sync.Mutex
-	config     Config
-	store      *Store
-	storeErr   error
-	auth       platform.Authorizer
-	configPath string
-	progress   func(done, total int, message string)
+	remoteCancel context.CancelFunc
+	remoteMu     sync.Mutex
+	mu           sync.Mutex
+	writeMu      sync.Mutex
+	config       Config
+	store        *Store
+	storeErr     error
+	auth         platform.Authorizer
+	configPath   string
+	progress     func(done, total int, message string)
 }
 
 // Open loads configuration and, when a sync root is configured, opens it.
@@ -45,6 +49,7 @@ func Open(auth platform.Authorizer) (*Service, error) {
 		} else {
 			svc.store = store
 			if !store.Recovered {
+				svc.initRepository(store)
 				_, _ = svc.RefreshRepo()
 			}
 		}
@@ -54,10 +59,15 @@ func Open(auth platform.Authorizer) (*Service, error) {
 
 // Close releases the writer lock.
 func (s *Service) Close() error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.store == nil {
 		return nil
+	}
+	if s.remoteCancel != nil {
+		s.remoteCancel()
 	}
 	err := s.store.Close()
 	s.store = nil
@@ -117,6 +127,12 @@ func (s *Service) HasStore() bool {
 
 // UpdateConfig mutates a copy, validates and persists it.
 func (s *Service) UpdateConfig(fn func(*Config) error) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.updateConfigLocked(fn)
+}
+
+func (s *Service) updateConfigLocked(fn func(*Config) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := s.config
@@ -136,6 +152,8 @@ func (s *Service) UpdateConfig(fn func(*Config) error) error {
 // the active repository source, and indexes its skills directly without copying
 // or migrating into a separate local sync root.
 func (s *Service) SetRepoSource(root string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	absolute, err := platform.CleanAbsolute(root)
 	if err != nil {
 		return err
@@ -143,24 +161,16 @@ func (s *Service) SetRepoSource(root string) error {
 	s.mu.Lock()
 	if s.store != nil && platform.SamePath(s.store.Root(), absolute) {
 		s.mu.Unlock()
-		_, err := s.RefreshRepo()
+		_, err := s.refreshRepo()
 		return err
 	}
 	for _, dir := range s.config.Directories {
-		left, err := platform.Resolve(absolute)
-		if err != nil {
-			continue
-		}
-		right, err := platform.Resolve(dir.Path)
-		if err != nil {
-			continue
-		}
-		if platform.Within(left, right) || platform.Within(right, left) || platform.SamePath(left, right) {
+		if err := platform.Separate(absolute, dir.Path); err != nil {
 			s.mu.Unlock()
-			return fmt.Errorf("skills repository source and target overlap: %s", dir.Path)
+			return fmt.Errorf("无法核验源路径和目标路径 %s: %w", dir.Path, err)
 		}
 	}
-	if err := os.MkdirAll(absolute, 0700); err != nil {
+	if _, err := os.ReadDir(absolute); err != nil {
 		s.mu.Unlock()
 		return err
 	}
@@ -176,6 +186,9 @@ func (s *Service) SetRepoSource(root string) error {
 		s.mu.Unlock()
 		return err
 	}
+	if s.remoteCancel != nil {
+		s.remoteCancel()
+	}
 	if s.store != nil {
 		_ = s.store.Close()
 	}
@@ -184,7 +197,8 @@ func (s *Service) SetRepoSource(root string) error {
 	s.config = next
 	s.mu.Unlock()
 	if !store.Recovered {
-		_, _ = s.RefreshRepo()
+		s.initRepository(store)
+		_, _ = s.refreshRepo()
 	}
 	return nil
 }
@@ -194,6 +208,10 @@ func (s *Service) SetRepoSource(root string) error {
 func (s *Service) RefreshRepo() ([]Result, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	return s.refreshRepo()
+}
+
+func (s *Service) refreshRepo() ([]Result, error) {
 	store, err := s.Store()
 	if err != nil {
 		return nil, err
@@ -208,32 +226,49 @@ func (s *Service) RefreshRepo() ([]Result, error) {
 		existingByRel[item.RelativePath] = item
 	}
 	installedSkills := map[string]bool{}
-	existingInstalls := map[string]bool{}
 	for _, inst := range snapshot.Installations {
 		installedSkills[inst.SkillID] = true
-		existingInstalls[inst.SkillID+"|"+inst.TargetID] = true
 	}
 
 	var results []Result
 	var nextSkills []Skill
 	seenRel := map[string]bool{}
+	names := map[string]bool{}
 	now := time.Now().UTC()
 
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.IsDir() || strings.HasPrefix(name, ".") {
+		if strings.HasPrefix(name, ".") || (!entry.IsDir() && entry.Type()&os.ModeSymlink == 0) {
 			continue
 		}
 		dir := filepath.Join(store.Root(), name)
+		seenRel[name] = true
 		if err := ValidateSkillDir(dir); err != nil {
+			results = append(results, Result{Action: "refresh", Path: dir, Status: StatusFailed, Message: err.Error()})
+			if prev, ok := existingByRel[name]; ok && installedSkills[prev.ID] {
+				nextSkills = append(nextSkills, prev)
+			}
 			continue
 		}
-		metaName, description, _, _ := ReadSkillMetadata(dir)
-		displayName := name
-		if metaName != "" && ValidateName(metaName) == nil {
-			displayName = metaName
+		displayName, description, _, err := ReadSkillMetadata(dir)
+		if displayName == "" {
+			displayName = name
 		}
-		seenRel[name] = true
+		if err == nil {
+			err = ValidateName(displayName)
+		}
+		key := strings.ToLower(displayName)
+		if err != nil {
+			results = append(results, Result{Action: "refresh", Path: dir, Status: StatusFailed, Message: err.Error()})
+			seenRel[name] = false
+			continue
+		}
+		if names[key] {
+			results = append(results, Result{Action: "refresh", Path: dir, Status: StatusConflict, Message: "源仓库内 Skill 名称重复"})
+			seenRel[name] = false
+			continue
+		}
+		names[key] = true
 		if prev, ok := existingByRel[name]; ok {
 			prev.Name = displayName
 			prev.Description = description
@@ -258,48 +293,41 @@ func (s *Service) RefreshRepo() ([]Result, error) {
 		})
 	}
 
-	// Keep missing skills only if they still have recorded installations so Check
-	// can report them for recovery instead of silently dropping link records.
+	var removedIDs []string
 	for _, prev := range snapshot.Skills {
-		if !seenRel[prev.RelativePath] && installedSkills[prev.ID] {
+		if seenRel[prev.RelativePath] {
+			continue
+		}
+		source := filepath.Join(store.Root(), filepath.FromSlash(prev.RelativePath))
+		if _, err := os.Lstat(source); !errors.Is(err, os.ErrNotExist) {
+			if installedSkills[prev.ID] {
+				nextSkills = append(nextSkills, prev)
+			}
+			continue
+		}
+		if _, err := os.ReadDir(store.Root()); err != nil {
+			return results, err
+		}
+		complete := true
+		for _, record := range snapshot.Installations {
+			if record.SkillID != prev.ID {
+				continue
+			}
+			target := Target{ID: record.TargetID, Path: filepath.Dir(record.LinkPath)}
+			result := s.uninstallRecord(store, prev, target, record)
+			results = append(results, result)
+			complete = complete && result.Status.Success()
+		}
+		if complete {
+			removedIDs = append(removedIDs, prev.ID)
+		} else {
 			nextSkills = append(nextSkills, prev)
 		}
 	}
 
-	var discoveredInstalls []Installation
-	for _, target := range s.Targets() {
-		found, err := os.ReadDir(target.Path)
-		if err != nil {
-			continue
-		}
-		for _, entry := range found {
-			linkPath := filepath.Join(target.Path, entry.Name())
-			info, err := platform.InspectLink(linkPath)
-			if err != nil || info.State != platform.LinkHealthy {
-				continue
-			}
-			if info.Resolved == "" || !platform.Within(store.Root(), info.Resolved) {
-				continue
-			}
-			skill, ok := skillForDir(store.Root(), nextSkills, info.Resolved)
-			if !ok {
-				continue
-			}
-			key := skill.ID + "|" + target.ID
-			if existingInstalls[key] {
-				continue
-			}
-			existingInstalls[key] = true
-			discoveredInstalls = append(discoveredInstalls, Installation{
-				SkillID: skill.ID, TargetID: target.ID, Agent: target.Agent, Scope: target.Scope,
-				LinkPath: linkPath, ExpectedTarget: info.Resolved, State: InstallHealthy,
-				LastResult: "discovered", UpdatedAt: now,
-			})
-		}
-	}
-
 	SortSkills(nextSkills)
-	changed := len(nextSkills) != len(snapshot.Skills) || len(discoveredInstalls) > 0
+	manifest := sourceManifest(nextSkills)
+	changed := len(nextSkills) != len(snapshot.Skills) || !slices.Equal(manifest, snapshot.Profile.LastSkillManifest)
 	if !changed {
 		prevSorted := append([]Skill(nil), snapshot.Skills...)
 		SortSkills(prevSorted)
@@ -316,7 +344,9 @@ func (s *Service) RefreshRepo() ([]Result, error) {
 	if changed {
 		if err := store.Update(func(st *State) error {
 			st.Skills = nextSkills
-			st.Installations = append(st.Installations, discoveredInstalls...)
+			st.Profile.SelectedSkillIDs = slices.DeleteFunc(st.Profile.SelectedSkillIDs, func(id string) bool { return slices.Contains(removedIDs, id) })
+			st.Versions = slices.DeleteFunc(st.Versions, func(version Version) bool { return slices.Contains(removedIDs, version.SkillID) })
+			st.Profile.LastSkillManifest = manifest
 			return nil
 		}); err != nil {
 			return results, err
@@ -461,6 +491,8 @@ func statusFor(err error) Status {
 		return StatusConflict
 	case errors.Is(err, ErrSourceUnavailable), errors.Is(err, ErrNotFound):
 		return StatusSourceUnavailable
+	case errors.Is(err, platform.ErrAuthorizationPending):
+		return StatusAuthorizationPending
 	case errors.Is(err, platform.ErrAuthorizationCancelled):
 		return StatusAuthorizationCancel
 	case errors.Is(err, platform.ErrAuthorizationDenied), platform.PermissionDenied(err):
@@ -473,6 +505,9 @@ func statusFor(err error) Status {
 }
 
 func recoveryFor(err error) string {
+	if errors.Is(err, platform.ErrAuthorizationPending) {
+		return "打开窗口后重试并授权"
+	}
 	if errors.Is(err, platform.ErrAuthorizationDenied) || errors.Is(err, platform.ErrAuthorizationUnavailable) {
 		return "修正该路径的权限后重试"
 	}

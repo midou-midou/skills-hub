@@ -142,8 +142,7 @@ func shadButton(c *ui.Context, theme Theme, label, variant string, icon *ui.SVG,
 		btn = btn.PaddingX(14).PaddingY(8).Gap(6)
 	}
 
-	var bg, hoverBg, pressedBg, fg, border ui.Color
-	hasBorder := false
+	var bg, hoverBg, pressedBg, fg ui.Color
 	switch variant {
 	case "primary":
 		bg = theme.Accent
@@ -155,8 +154,6 @@ func shadButton(c *ui.Context, theme Theme, label, variant string, icon *ui.SVG,
 		hoverBg = theme.SurfacePressed
 		pressedBg = theme.Border
 		fg = theme.Text
-		border = theme.Border
-		hasBorder = true
 	case "destructive":
 		bg = theme.Danger
 		hoverBg = theme.DangerHover
@@ -167,13 +164,11 @@ func shadButton(c *ui.Context, theme Theme, label, variant string, icon *ui.SVG,
 		hoverBg = theme.Muted
 		pressedBg = theme.SurfacePressed
 		fg = theme.TextMuted
-	default: // "outline"
-		bg = theme.Card
+	default:
+		bg = ui.Transparent
 		hoverBg = theme.Muted
 		pressedBg = theme.SurfacePressed
 		fg = theme.Text
-		border = theme.BorderInput
-		hasBorder = true
 	}
 
 	fill := bg
@@ -187,9 +182,6 @@ func shadButton(c *ui.Context, theme Theme, label, variant string, icon *ui.SVG,
 	}
 
 	btn = btn.Background(fill)
-	if hasBorder {
-		btn = btn.Border(1, border)
-	}
 
 	fontSize := float32(FontSizeM)
 	iconSize := float32(14)
