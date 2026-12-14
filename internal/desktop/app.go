@@ -11,8 +11,13 @@ import (
 	"image/color"
 	"image/png"
 	"log"
+	"os"
+	"os/signal"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -140,6 +145,65 @@ func Run() {
 			})
 		}
 	}()
+
+	var (
+		quitting     atomic.Bool
+		shutdownOnce sync.Once
+		trayMu       sync.Mutex
+		trayRef      *mygo.Tray
+	)
+	shutdown := func() {
+		shutdownOnce.Do(func() {
+			quitting.Store(true)
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				app.mu.Lock()
+				busy := app.busy
+				app.mu.Unlock()
+				if !busy {
+					break
+				}
+				time.Sleep(25 * time.Millisecond)
+			}
+			trayMu.Lock()
+			tray := trayRef
+			trayRef = nil
+			trayMu.Unlock()
+			if tray != nil {
+				tray.Destroy()
+			}
+			if svc != nil {
+				_ = svc.Close()
+			}
+		})
+	}
+	requestQuit := func() {
+		quitting.Store(true)
+		mygo.App.Quit()
+	}
+
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+	go func() {
+		select {
+		case <-sigCh:
+			requestQuit()
+		case <-ctx.Done():
+		}
+	}()
+
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+		quitting.Store(true)
+	})
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		shutdown()
+	})
 	mygo.App.WhenReady(func() {
 		window := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Skills Hub",
@@ -160,13 +224,19 @@ func Run() {
 		}
 		menu := mygo.NewMenu([]*mygo.MenuItem{
 			{Label: "打开 Skills Hub", Click: func(*mygo.MenuItem, *mygo.Window) { open() }},
-			{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+			{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { requestQuit() }},
 		})
 		tray, trayErr := mygo.NewTray(mygo.TrayOptions{ID: "skills-hub", Title: "Skills Hub", ToolTip: "Skills Hub", Icon: trayIcon(), Menu: menu})
 		if trayErr == nil {
+			trayMu.Lock()
+			trayRef = tray
+			trayMu.Unlock()
 			tray.OnClick(open)
 		}
 		window.OnClose(func(event *mygo.CloseEvent) {
+			if quitting.Load() {
+				return
+			}
 			event.PreventDefault()
 			if trayErr != nil {
 				window.Minimize()
@@ -176,13 +246,9 @@ func Run() {
 		})
 	})
 	runErr := mygo.App.Run()
-	cancel()
-	<-done
+	shutdown()
 	if runErr != nil {
 		log.Print(runErr)
-	}
-	if svc != nil {
-		_ = svc.Close()
 	}
 }
 

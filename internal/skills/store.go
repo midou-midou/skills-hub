@@ -9,6 +9,8 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,11 +62,10 @@ func OpenStore(root string) (*Store, error) {
 	if err != nil || !metadataInfo.IsDir() || metadataInfo.Mode()&os.ModeSymlink != 0 {
 		return nil, errors.New("invalid metadata directory")
 	}
-	lock, err := os.OpenFile(filepath.Join(metadata, "writer.lock"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	lock, err := acquireWriterLock(filepath.Join(metadata, "writer.lock"))
 	if err != nil {
-		return nil, fmt.Errorf("repository is locked; verify other instances before recovering writer.lock: %w", err)
+		return nil, err
 	}
-	fmt.Fprintf(lock, "pid=%d started=%s\n", os.Getpid(), time.Now().Format(time.RFC3339))
 	s := &Store{root: resolved, metadata: metadata, lock: lock, State: State{FormatVersion: FormatVersion, RepoSource: resolved, Profile: SourceProfile{RemoteCheckIntervalMinutes: DefaultRemoteCheckIntervalMinutes}}}
 	file := filepath.Join(metadata, StateFileName)
 	data, err := os.ReadFile(file)
@@ -326,4 +327,34 @@ func SortSkills(items []Skill) {
 	sort.Slice(items, func(i, j int) bool {
 		return items[i].Name < items[j].Name
 	})
+}
+
+func acquireWriterLock(lockPath string) (*os.File, error) {
+	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if errors.Is(err, os.ErrExist) {
+		if data, readErr := os.ReadFile(lockPath); readErr == nil {
+			if pid := parseLockPID(string(data)); pid > 0 && !platform.ProcessAlive(pid) {
+				if removeErr := os.Remove(lockPath); removeErr == nil || errors.Is(removeErr, os.ErrNotExist) {
+					lock, err = os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+				}
+			}
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("repository is locked; verify other instances before recovering writer.lock: %w", err)
+	}
+	fmt.Fprintf(lock, "pid=%d started=%s\n", os.Getpid(), time.Now().Format(time.RFC3339))
+	_ = lock.Sync()
+	return lock, nil
+}
+
+func parseLockPID(content string) int {
+	for _, field := range strings.Fields(content) {
+		if value, ok := strings.CutPrefix(field, "pid="); ok {
+			if pid, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && pid > 0 {
+				return pid
+			}
+		}
+	}
+	return 0
 }

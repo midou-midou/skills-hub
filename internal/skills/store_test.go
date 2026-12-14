@@ -19,6 +19,28 @@ func TestStoreEnforcesSingleWriter(t *testing.T) {
 	}
 }
 
+func TestStoreRecoversStaleLockFromDeadProcess(t *testing.T) {
+	t.Setenv("SKILLS_HUB_CONFIG_DIR", t.TempDir())
+	root := t.TempDir()
+	first, err := OpenStore(root)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	lockPath := filepath.Join(first.metadata, "writer.lock")
+	if err := first.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+	// Simulate a force-killed process leaving behind a stale writer.lock.
+	if err := os.WriteFile(lockPath, []byte("pid=99999999 started=2026-01-01T00:00:00Z\n"), 0600); err != nil {
+		t.Fatalf("write stale lock: %v", err)
+	}
+	reopened, err := OpenStore(root)
+	if err != nil {
+		t.Fatalf("expected stale lock to be recovered, got: %v", err)
+	}
+	defer reopened.Close()
+}
+
 func TestStorePreservesCorruptState(t *testing.T) {
 	t.Setenv("SKILLS_HUB_CONFIG_DIR", t.TempDir())
 	root := t.TempDir()
