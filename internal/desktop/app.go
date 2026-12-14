@@ -11,6 +11,7 @@ import (
 	"image/color"
 	"image/png"
 	"log"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -24,6 +25,13 @@ import (
 // App is the window state. Every field is guarded by mu: the view holds it
 // while building, background jobs take it before publishing results.
 type App struct {
+	skillActionsOpen     bool
+	eligibilityOpen      bool
+	eligibilityDirectory skills.AgentDirectory
+
+	selectionDraft        map[string]bool
+	hideWindow            func()
+	directoryForm         bool
 	remoteIntervalSource  string
 	remoteIntervalInput   string
 	remoteIntervalFocused bool
@@ -135,13 +143,14 @@ func Run() {
 	mygo.App.WhenReady(func() {
 		window := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Skills Hub",
-			Width:     1220,
-			Height:    820,
+			Width:     1366,
+			Height:    900,
 			MinWidth:  980,
 			MinHeight: 660,
 			StateKey:  "main",
 			Content:   ui.View(app.view),
 		})
+		app.hideWindow = window.Close
 		open := func() {
 			app.mu.Lock()
 			app.reloadLocked()
@@ -337,6 +346,7 @@ func (a *App) reloadLocked() {
 	}
 	a.config = a.svc.Config()
 	if a.selectionSource != a.config.RepoSource {
+		a.selectionDraft = nil
 		a.selectionSource = a.config.RepoSource
 		a.installSkills = map[string]bool{}
 		for _, id := range a.svc.Profile().SelectedSkillIDs {
@@ -386,7 +396,8 @@ func (a *App) loadDetailLocked() {
 }
 
 func (a *App) render(c *ui.Context) {
-	t := a.theme
+	t := v4Theme()
+	a.theme = t
 	c.SetTheme(t.UITheme())
 	ui.Column(c).Fill().Background(t.Background).Children(func() {
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
@@ -395,7 +406,7 @@ func (a *App) render(c *ui.Context) {
 			ui.Column(c).Grow(1).FillHeight().Background(t.Background).Children(func() {
 				a.renderTopbar(c)
 				DividerThemed(c, t)
-				ui.Column(c).Grow(1).FillWidth().Padding(SpacingXL).Gap(SpacingL).Children(func() {
+				ui.Column(c).Grow(1).FillWidth().PaddingX(37).PaddingY(26).Gap(17).Children(func() {
 					if a.openErr != nil {
 						ShadAlert(c, t, "配置读取失败", a.openErr.Error(), "danger")
 					}
@@ -412,22 +423,31 @@ func (a *App) render(c *ui.Context) {
 					case 0:
 						a.renderLibrary(c)
 					case 3:
-						a.renderDirectories(c)
+						a.renderV4Directories(c)
 					case 4:
 						a.renderRuntime(c)
+					case 5:
+						a.renderV4Repo(c)
 					default:
 						a.renderLibrary(c)
 					}
 
-					if len(a.results) > 0 {
-						a.renderResultsDrawer(c)
+					if strings.Contains(a.status, "失败：") && !a.busy {
+						MutedText(c, t, a.status).Ellipsis(a.status)
 					}
 				})
 			})
 		})
-		DividerThemed(c, t)
-		a.renderStatusBar(c)
 	})
+	a.renderV4Detail(c)
+	a.renderV4SkillActions(c)
+	if len(a.results) > 0 && !a.busy {
+		open := true
+		ShadDialog(c, t, &open, 510, func() { a.renderResultsDrawer(c) })
+		if !open {
+			a.results = nil
+		}
+	}
 	a.renderModals(c)
 }
 
@@ -435,31 +455,21 @@ func (a *App) renderTopbar(c *ui.Context) {
 	t := a.theme
 	ui.Row(c).
 		FillWidth().
-		Height(48).
-		PaddingX(SpacingXL).
+		Height(68).
+		PaddingX(37).
 		Gap(SpacingS).
 		AlignItems(ui.Center).
 		Background(t.Surface).
 		Children(func() {
 			if a.svc != nil {
 				profile := a.svc.Profile()
-				MutedText(c, t, valueOr(a.config.RepoSource, "未设置源")).Ellipsis(a.config.RepoSource)
-				if profile.RepoType != "" {
-					StatusBadge(c, t, string(profile.RepoType), "default")
-				}
-				if !a.busy && ShadButtonSm(c, t, "选择源", "ghost").Clicked() {
+				if !a.busy && ShadButtonSm(c, t, "⌑  "+valueOr(a.config.RepoSource, "选择源文件夹")+"  ⌄", "ghost").Clicked() {
 					a.pickSource()
 				}
-				if profile.RemoteStatus.State == skills.RemoteUpdatesAvailable {
-					StatusBadge(c, t, "↑ 远端有更新", "warning")
-					if ShadButtonSm(c, t, "更新", "primary").Clicked() {
-						a.updateRemoteLocked()
-					}
-					if ShadButtonSm(c, t, "检查远端", "ghost").Clicked() {
-						a.checkRemoteLocked()
-					}
-
+				if profile.RepoType != "" {
+					StatusBadge(c, t, v4RepoType(string(profile.RepoType)), "default")
 				}
+
 			}
 			ui.Spacer(c).Grow(1)
 			if a.busy {
@@ -476,23 +486,20 @@ func (a *App) renderTopbar(c *ui.Context) {
 						ui.Text(c, a.progress.Text()).FontSize(FontSizeXS).FontWeight(500).TextColor(t.Accent)
 					})
 			}
-			if a.pendingCount > 0 {
-				btn := ui.ButtonBase(c).
-					Cursor(ui.CursorPointer).
-					Background(t.WarningSoft).
-					Border(1, t.WarningBorder).
-					Radius(RadiusM).
-					PaddingX(8).
-					PaddingY(4).
-					Children(func() {
-						ui.Text(c, fmt.Sprintf("待恢复 %d", a.pendingCount)).
-							FontSize(FontSizeXS).
-							FontWeight(500).
-							TextColor(t.Warning)
-					})
-				if btn.Clicked() {
-					a.tab = 4
+			if a.svc != nil {
+				p := a.svc.Profile()
+				if p.RemoteStatus.State == skills.RemoteUpdatesAvailable || p.RemoteStatus.State == skills.RemoteError {
+					label := "↓  远端有更新"
+					if p.RemoteStatus.State == skills.RemoteError {
+						label = "远端检查失败"
+					}
+					if ShadButtonSm(c, t, label, "outline").Clicked() {
+						a.tab = 5
+					}
 				}
+			}
+			if ShadButtonSm(c, t, "×", "ghost").Clicked() && a.hideWindow != nil {
+				go a.hideWindow()
 			}
 
 		})
@@ -571,35 +578,39 @@ type navItem struct {
 func (a *App) renderSidebar(c *ui.Context) {
 	t := a.theme
 	ui.Column(c).
-		Width(184).
+		Width(239).
 		FillHeight().
-		Padding(SpacingL).
-		Gap(SpacingL).
+		PaddingX(15).
+		Gap(5).
 		Background(t.Sidebar).
 		Children(func() {
-			// Brand header
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Row(c).
-					Size(30, 30).
-					Center().
-					Radius(RadiusM).
-					Background(t.Accent).
-					Children(func() {
-						ui.Icon(c, iconLayers).Size(16, 16).TextColor(t.AccentFg)
-					})
-				ui.Column(c).Gap(1).Children(func() {
-					ui.Text(c, "Skills Hub").FontSize(FontSizeL).FontWeight(700).TextColor(t.Text)
-
-				})
+			ui.Row(c).Height(70).PaddingX(10).Gap(10).AlignItems(ui.Center).Children(func() {
+				ui.Image(c, v4Logo).Size(33, 36)
+				ui.Text(c, "Skills Hub").FontSize(21).FontWeight(700).TextColor(t.Text)
 			})
-
-			DividerThemed(c, t)
-
-			for _, item := range []navItem{{0, iconLibrary}, {3, iconFolder}, {4, iconSettings}} {
+			ui.Row(c).Height(48).PaddingX(15).AlignItems(ui.End).Children(func() { SubtleText(c, t, "工作区") })
+			for _, item := range []navItem{{0, iconLibrary}, {3, iconFolder}, {4, iconSync}} {
 				a.renderNavItem(c, item)
 			}
+			ui.Row(c).Height(42).PaddingX(15).AlignItems(ui.End).Children(func() { SubtleText(c, t, "配置") })
+			a.renderNavItem(c, navItem{5, iconSettings})
 			ui.Spacer(c).Grow(1)
-			MutedText(c, t, "● 后台运行")
+			ui.Image(c, v4Landscape).Width(209).Height(176)
+			DividerThemed(c, t)
+			ui.Row(c).Height(76).Gap(10).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(8, 8).Radius(4).Background(t.Success)
+				ui.Column(c).Grow(1).Gap(3).Children(func() {
+					ui.Text(c, "后台运行中").FontWeight(600).TextColor(t.Text)
+					label := "本地定时同步已暂停"
+					if a.svc != nil && len(a.svc.Profile().EligibleTargetIDs) > 0 {
+						label = "每 15 分钟同步一次"
+					}
+					SubtleText(c, t, label)
+				})
+				if ShadButtonSm(c, t, "⋯", "ghost").Clicked() {
+					a.tab = 4
+				}
+			})
 
 		})
 }
@@ -612,8 +623,8 @@ func (a *App) renderNavItem(c *ui.Context, item navItem) {
 		Cursor(ui.CursorPointer).
 		FillWidth().
 		PaddingX(10).
-		PaddingY(8).
-		Gap(9).
+		Height(44).
+		Gap(12).
 		Radius(RadiusM).
 		AlignItems(ui.Center)
 
@@ -673,7 +684,9 @@ func tabTitle(tab int) string {
 	case 3:
 		return "同步目录"
 	case 4:
-		return "运行设置"
+		return "同步记录"
+	case 5:
+		return "源仓库"
 	default:
 		return "技能库"
 	}

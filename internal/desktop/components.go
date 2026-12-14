@@ -139,7 +139,7 @@ func shadButton(c *ui.Context, theme Theme, label, variant string, icon *ui.SVG,
 	if small {
 		btn = btn.PaddingX(10).PaddingY(5).Gap(5)
 	} else {
-		btn = btn.PaddingX(14).PaddingY(8).Gap(6)
+		btn = btn.Height(37).PaddingX(14).Gap(6)
 	}
 
 	var bg, hoverBg, pressedBg, fg ui.Color
@@ -149,11 +149,16 @@ func shadButton(c *ui.Context, theme Theme, label, variant string, icon *ui.SVG,
 		hoverBg = theme.AccentHover
 		pressedBg = theme.AccentPressed
 		fg = theme.AccentFg
+	case "outline":
+		bg, hoverBg, pressedBg, fg = theme.Card, theme.Muted, theme.SurfacePressed, theme.Text
+		btn = btn.Border(1, theme.BorderInput)
+	case "danger":
+		bg, hoverBg, pressedBg, fg = ui.Transparent, theme.DangerSoft, theme.DangerSoft, theme.Danger
 	case "secondary":
-		bg = theme.Muted
+		bg = theme.AccentSoft
 		hoverBg = theme.SurfacePressed
 		pressedBg = theme.Border
-		fg = theme.Text
+		fg = theme.Accent
 	case "destructive":
 		bg = theme.Danger
 		hoverBg = theme.DangerHover

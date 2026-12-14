@@ -110,7 +110,7 @@ func TestViewRendersEveryTab(t *testing.T) {
 	if err := os.MkdirAll(output, 0755); err != nil {
 		t.Fatalf("mkdir output: %v", err)
 	}
-	for tab := 0; tab < 5; tab++ {
+	for tab := 0; tab < 6; tab++ {
 		app.mu.Lock()
 		app.tab = tab
 		app.detailOpen = false
@@ -152,6 +152,7 @@ func TestModalsRender(t *testing.T) {
 	app.mu.Lock()
 	app.deleteOpen = false
 	app.editMode = 1
+	app.detailOpen = true
 	app.selected = ""
 	app.editName = "new-skill"
 	app.editBody = "Body"
@@ -264,7 +265,7 @@ func TestAutoDiscoverIfEmptyOnStartup(t *testing.T) {
 
 func renderTo(t *testing.T, app *App, path string) {
 	t.Helper()
-	image := ui.Render(app.view, 1220, 820, 1)
+	image := ui.Render(app.view, 1366, 900, 1)
 	if image == nil {
 		t.Fatalf("view did not render")
 	}

@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skills Hub · 技能库</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#212c29;background:#fff;font:14px/1.55 "Inter","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;--green:#147457;--line:#e3e8e5;--muted:#74807c;--light:#e5f3ec}
+button,input,select,textarea{font:inherit;color:inherit}button,.flex,.btn,label,.row,nav button,.badge{display:flex;align-items:center;gap:9px}button,.btn{border:1px solid #dce2de;background:white;cursor:pointer;border-radius:8px;padding:0 15px;height:37px;font-weight:500;white-space:nowrap;justify-content:center;box-shadow:0 1px 2px #21382609}
+button:hover,.btn:hover{background:#f3f7f5}button:disabled{opacity:.45;cursor:default}.primary,.primary:hover{background:var(--green);color:white;border-color:#0b694c}.primary:hover{background:#0e644b}.plain,nav button,.icon{border:none;box-shadow:none;background:transparent;padding:0 7px}.link{color:var(--green)}.icon{width:32px;height:32px;color:#64716b;padding:0;flex:none}.icon:hover,.plain:hover,nav button:hover{background:#203d3010}.danger{color:#bd4336}.primary.danger{background:#be443a;border-color:transparent}
+svg{width:18px;height:18px;flex:none}h1,h2,h3,p{margin:0}h1{font-size:26px;letter-spacing:-.6px;font-weight:650}h2{font-size:19px}h3{font-size:15px}p{line-height:1.75}small,.muted{color:var(--muted);font-size:13px}small{display:block}b,strong{font-weight:600}.sp{flex:1}.between{justify-content:space-between}.wrap{flex-wrap:wrap}.stack{display:grid;gap:17px}.col{display:flex;flex-direction:column;min-height:0}hr{border:0;border-top:1px solid var(--line);margin:6px 0}code,pre{font:13px/1.7 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;white-space:pre-wrap}
+#app{display:grid;grid-template-columns:clamp(205px,17.5vw,256px) minmax(0,1fr);min-width:910px;height:100dvh;min-height:530px}
+aside{background:#f4f7f5;border-right:1px solid var(--line);padding:0 15px;overflow:hidden;position:relative}
+.brand{height:70px;padding:0 11px;gap:10px;font-size:21px;letter-spacing:-.8px;font-weight:700}.brand svg{width:33px;height:36px}
+nav{display:grid;gap:5px}nav button{justify-content:flex-start;height:44px;padding:0 15px;color:#48534f;gap:13px;font-size:14px}nav svg{width:19px;height:19px}nav button.active{color:#116a4e;background:#dceee5;font-weight:600}.label{font-size:12px;color:#83908a;margin:29px 15px 10px;font-weight:500}.num{font-size:12px;text-align:center;border-radius:6px;padding:1px 7px;background:#eaf0ec;font-weight:500}.active .num{background:#c7e4d6}
+.art{margin:0 -15px;width:calc(100% + 30px);height:auto;max-height:30vh;flex-shrink:1;align-self:center}.daemon{border-top:1px solid #dce5df;padding:19px 9px;gap:11px}.dot{width:8px;height:8px;border-radius:50%;background:#2c9c71;box-shadow:0 0 0 4px #dcf0e5;flex:none}.daemon small{font-size:12px;margin-top:3px}
+main{min-width:0;--pad:clamp(23px,2.7vw,51px)}header{height:69px;flex:none;border-bottom:1px solid var(--line);padding:0 var(--pad);gap:13px!important}header button{font-size:13px}header .source{margin-left:-7px;max-width:56%;min-width:0}header .source span{overflow:hidden;text-overflow:ellipsis}.source svg{color:#687770}.source .num{background:#f3f5f4}.vline{height:18px;border-left:1px solid var(--line);margin:0 5px}.remote{color:#976114;background:#fff7e6;border:1px solid #f8e8c7;height:31px;padding:0 11px;border-radius:20px;font-size:12px;gap:7px}.remote:hover{background:#ffefcc}
+section{padding:30px var(--pad) 0;flex:1;min-height:0}.title{margin-bottom:24px;gap:12px}.title .num{font-size:13px;background:#eff2f0;color:#5c6962}
+.tools{gap:21px;margin-bottom:17px}.tabs{gap:6px}.tabs button{font-size:13px;color:#65716e;height:33px;gap:7px;padding:0 11px;border-radius:7px}.tabs button.on{color:var(--green);background:var(--light);font-weight:600}.tabs span{font-size:12px;opacity:.85}.search{width:clamp(220px,24vw,390px);border:1px solid #dfe4e1;border-radius:8px;padding:0 11px;color:#86918d;height:37px}.search input{padding:0;border:0;outline:0;width:100%;font-size:13px;color:#23362f}.search:focus-within{border-color:var(--green)}::placeholder{color:#929c97}kbd{font:12px/18px inherit;border:1px solid var(--line);padding:0 6px;border-radius:4px}
+.table,.box{border:1px solid var(--line);border-radius:12px;overflow:auto}.table{scrollbar-width:thin;scrollbar-color:#d0dcd5 transparent}.row{display:grid;grid-template-columns:29px minmax(220px,1fr) 13% 16% 15% 32px;padding:0 17px 0 20px;gap:8px;border-bottom:1px solid #edf0ee;min-height:69.5px;cursor:pointer}.row:last-child{border-bottom:none}.row:hover,.listbtn:hover{background:#f8fbf9}.row.head{position:sticky;top:0;background:#f7f9f8;color:#6c7872;font-size:12px;min-height:42px;cursor:auto;z-index:1;border-color:var(--line);font-weight:500}
+input[type=checkbox]{appearance:none;border:1.3px solid #c4cec9;border-radius:4px;width:16px;height:16px;display:grid;place-content:center;margin:0;cursor:pointer;background:#fff}input:checked,input:indeterminate{background:var(--green);border-color:var(--green)}input:checked:after{content:"";width:8px;height:4px;border:solid white;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}input:indeterminate:after{content:"";width:8px;height:2px;background:white}
+.tile{display:grid;place-items:center;width:39px;height:39px;flex:none;border-radius:11px;background:var(--bg);color:var(--fg)}.tile svg{width:22px;height:22px}.name{min-width:0;gap:13px}.name>div{min-width:0}.name b,.name small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.name b{font-size:15px;letter-spacing:-.22px}.name small{font-size:12.5px;margin-top:2px}.rev{font:12px ui-monospace,monospace;display:inline-block;padding:3px 7px;background:#f3f5f4;border-radius:5px;color:#596560;justify-self:start}.badge{font-size:12px;white-space:nowrap;gap:5px;border-radius:6px;padding:3px 8px;width:fit-content;color:#707c76;background:#f1f3f2}.badge svg{width:14px;height:14px}.ok{background:#e8f6ee;color:#167450}.warn{background:#fff4df;color:#a96510}.err{background:#feeeec;color:#bd453b}.time{font-size:13px;color:#65716c;font-variant-numeric:tabular-nums}
+footer{height:83px;flex:none;padding:0 var(--pad);font-size:13px}footer strong{font-size:15px;color:var(--green)}footer .plain{height:30px;padding:0 4px}
+.box{padding:20px;overflow-wrap:anywhere}.line{padding:16px 0;border-bottom:1px solid var(--line);gap:14px}.line:last-child{border:none}.box>.line+.stack{padding-top:16px}.box .line:first-child{padding-top:0}.box .line:last-child{padding-bottom:0}.line small{overflow-wrap:anywhere}.scroll{overflow:auto;padding-bottom:25px}.empty{text-align:center;padding:65px 10px;color:#6d7a73}.empty svg{width:35px;height:35px;margin:0 auto 12px;color:#739787}.empty button{margin:18px auto}.empty button.danger{color:#bd4336}.empty button svg{margin:0;width:17px;height:17px;color:white}.empty h2{color:#254739;margin-bottom:6px}
+dialog{width:510px;max-width:98vw;max-height:92vh;border:none;padding:0;border-radius:16px;color:inherit;box-shadow:0 24px 76px #102a2140}dialog[open]{animation:enter .17s ease-out}dialog::backdrop{background:#11282054}dialog.drawer{margin:0 0 0 auto;width:565px;height:100dvh;max-height:none;border-radius:0}dialog.drawer[open]{animation:slide .2s ease-out}.dialoghead,.dialogfoot{position:sticky;background:white;z-index:2;padding:19px 25px;top:0;border-bottom:1px solid var(--line)}.dialogfoot{top:auto;bottom:0;justify-content:flex-end;border-bottom:0;border-top:1px solid var(--line)}.body{padding:24px 25px;gap:19px;grid-template-columns:minmax(0,1fr)}.body small{overflow-wrap:anywhere}.field{display:grid;gap:6px;font-size:13px;font-weight:500;grid-template-columns:minmax(0,1fr)}.field :is(input,textarea,select),.interval{background:white;border:1px solid #d7dfdb;padding:9px 11px;border-radius:7px;width:100%;font-weight:400;outline-color:var(--green)}textarea{resize:vertical;min-height:150px;font:13px/1.7 monospace}.interval{width:95px}.note,pre{background:#f5f8f6;padding:13px 15px;border-radius:9px;font-size:13px;margin:0;overflow-wrap:anywhere}.note.warn{background:#fff6e6}.notice{color:#af432f;font-size:13px}.notice:empty{display:none}.listbtn{border:0;box-shadow:none;padding:10px;width:100%;justify-content:flex-start;height:auto;text-align:left;white-space:normal}.listbtn.active{background:var(--light)}.listbtn div{min-width:0;overflow-wrap:anywhere}.menu{position:fixed;z-index:6;background:white;padding:5px;border:1px solid var(--line);box-shadow:0 5px 24px #172e231c;border-radius:10px;width:158px}.menu button{width:100%;justify-content:flex-start;font-size:13px;height:34px}.menu svg{width:16px}#toast{position:fixed;bottom:27px;left:50%;transform:translateX(-50%);background:#203f34;color:white;border-radius:9px;padding:12px 20px;box-shadow:0 5px 18px #22473520;pointer-events:none;z-index:8}#toast:empty{display:none}progress{width:100%;accent-color:var(--green)}@keyframes enter{from{opacity:0;transform:translateY(6px)}}@keyframes slide{from{transform:translateX(25px);opacity:0}}@media(prefers-reduced-motion:reduce){*{animation:none!important}}@media(max-width:1100px){.row{padding:0 10px;grid-template-columns:24px minmax(195px,1fr) 11% 16% 15% 30px}.tools{gap:5px}.tabs{gap:0}.tabs button{padding:0 8px}.name{gap:8px}.name small{font-size:12px}.time{font-size:12px}}@media(max-height:800px){section{padding-top:20px}.row{min-height:64px}footer{height:66px}.title{margin-bottom:17px}header{height:57px}}
+</style>
+<div id="app"></div><dialog id="modal"></dialog><div id="toast" role="status"></div>
+<script>
+const paths={
+book:'M3 4v16M7 4v16M11 4v16M15 5l4-1 3 15-4 1z',
+folder:'M2 18V6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2zM2 10h20',
+history:'M3 5v5h5M3.5 10A9 9 0 1 1 4 16M12 7v5l3 2',
+git:'M6 15V3M9 18c6 0 9-3 9-9M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+down:'M7 10l5 5 5-5',right:'M10 6l6 6-6 6',cloud:'M6 17a5 5 0 0 1-1-9 7 7 0 0 1 13 1 4 4 0 0 1 0 8M12 12v10m-4-4 4 4 4-4',close:'M6 6l12 12M18 6 6 18',
+check:'M20 11a8 8 0 1 1-4-7M9 10l3 3 9-10M17 17l5 5',plus:'M5 12h14M12 5v14',search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0M16 16l5 5',more:'M5 12h.1M12 12h.1M19 12h.1',
+ok:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M8 12l3 3 5-6',warn:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',err:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 7v6m0 4v-.3',off:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M8 12h8',
+sync:'M21 4v6h-6M3 20v-6h6M21 10a9.2 9.2 0 0 0-17-3M3 14a9.2 9.2 0 0 0 17 3',
+code:'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',pen:'M4 20l1-5L17 3q1-1 2 0l2 2q1 1 0 2L9 19zM14 6l4 4M14 20h7',
+file:'M5 21V3h9l5 5v13zM14 3v6h5M9 13h6M9 17h4',box:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
+layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',web:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20',
+db:'M3 6a9 3.5 0 1 1 18 0 9 3.5 0 1 1-18 0M3 6v12a9 3.5 0 0 0 18 0V6M3 12a9 3.5 0 0 0 18 0',
+image:'M3 4h18v16H3zM3 17l5-5 4 4 5-6 4 5M10 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',
+terminal:'M4 6l6 6-6 6M12 18h8',trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',rename:'M4 4h16v4M12 4v16M8 20h8M4 4v4',exit:'M10 3H4v18h6M9 12h12M16 7l5 5-5 5',link:'M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2'}
+const I=k=>k?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="'+(k=='more'?3.4:1.8)+'"><path d="'+paths[k]+'"/></svg>':''
+const $=s=>document.querySelector(s), app=$('#app'), modal=$('#modal'), E=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
+const B=(title,fn,icon='',cls='',extra='')=>'<button class="'+cls+'" onclick="'+fn+'" '+extra+'>'+I(icon)+title+'</button>', X=(name,fn,k)=>B('',fn,k,'icon','title="'+name+'" aria-label="'+name+'"')
+const logo='<svg viewBox="0 0 36 36" fill="#167455"><path d="M18 1 35 10 18 19 1 10Z"/><path fill="#44a37b" d="M1 18l5-3 12 6.4L30 15l5 3-17 9Z"/><path d="M1 26l5-3 12 6.4L30 23l5 3-17 9Z"/></svg>'
+function art(){
+let seed=71,r=()=> (seed=seed*16807%2147483647)/2147483647
+let a='<svg class="art" viewBox="0 0 250 210" preserveAspectRatio="none"><circle cx="156" cy="69" r="22" fill="#e1eae0"/><g fill="none" stroke="#95b3a6" stroke-width="1.1"><path d="M63 54q5-1 8 3 1-4 6-5M86 41q4-1 6 2 2-4 6-4M92 63q4-1 6 3 2-4 6-4"/></g>'
+;['#dce9e2','#c9dfd4','#afcfc1','#90b9aa','#659987','#397864'].forEach((c,j)=>{
+let h=102+j*17,points='',trees=''
+for(let x=-4;x<=254;x++){
+let y=h+Math.sin(x/47+j*2)*19+Math.cos(x/24+j)*5+(r()-.5)*2
+points+=x+','+y+' '
+if(j>=2&&r()<.24){let z=(4+r()**3*(j*6+(x<35||x>220?32:0)))*j/5
+trees+='<path transform="translate('+x+' '+y+') scale('+z/100+')" d="M0-100 -8-70 -5-71 -13-49 -9-51 -17-30 -12-33 -22-5 -3-8 -3 4 3 4 3-8 22-5 12-33 17-30 9-51 13-49 5-71 8-70Z"/>'}
+}
+a+='<g fill="'+c+'"><polygon points="-4,220 '+points+'254,220"/>'+trees+'</g>'
+})
+return a+'</svg>'}
+const hills=art()
+
+const samples=[
+['code-review','审查代码变更，检查潜在缺陷与可维护性','code',12],
+['frontend-design','设计并实现高质量的前端界面','layers',8],
+['git-commit','分析暂存区变更，生成规范的提交信息','git',5],
+['api-docs','根据接口定义生成 API 文档与请求示例','file',3],
+['browser-test','在浏览器中运行端到端测试','web',7],
+['data-analysis','清洗数据，分析趋势并生成可视化报告','db',4],
+['image-gen','根据描述生成图像，编辑已有图片','image',2],
+['technical-writer','撰写技术指南、项目说明与发布文档','pen',6],
+['shell-helper','编写和解释终端命令','terminal',1],
+['package-audit','检查项目依赖与版本兼容性','box',2],
+['release-notes','汇总提交记录并生成更新日志','file',1],
+['sql-review','检查查询语句与数据库索引','db',1]]
+const colors=['e8efff 426fd4','efeaff 8052cb','ffede4 d86532','e1f5f0 138878','e3f3fd 2184bc','fff3d9 ad7616','fce9f1 bd5082','eeebfc 7450bf','e9efef 436363','e6f5e6 497f48']
+const make=([n,d,k,v],i)=>({n,d,k,v,c:i%10,body:'# '+n+'\n\n'+d+'。\n\n## 工作步骤\n\n1. 确认输入范围和预期结果。\n2. '+(i===0?'逐个阅读变更文件，按严重程度整理问题。\n3. 标注文件路径和行号，附上修复建议。':'完成任务并核对结果。'),files:i<3?[{name:'references/guide.md',text:'# 使用说明\n'+d},{name:'assets/preview.png',size:23842}]:[],sel:i<6||i===7,dirty:i===1,at:i<6||i===7?['14:32','14:18','14:32','14:30','14:32','13:45','','13:20'][i]:''})
+const roots=['/home/lin/Workspace/skills','/home/lin/Team/shared-skills','/home/lin/本地技能','/home/lin/新建文件夹']
+const dirs=[['Codex','用户级','/home/lin/.codex/skills'],['Claude Code','用户级','/home/lin/.claude/skills'],['Atlas','项目级','/home/lin/Projects/atlas/.agents/skills'],['Studio','项目级','/home/lin/Projects/studio/.claude/skills']]
+const now=()=>new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
+function init(i){
+let list=(i===0?samples:i===1?samples.slice(8):i===2?samples.slice(6,9):[]).map(make)
+if(i)list.forEach(a=>Object.assign(a,{sel:false,at:'',dirty:false}))
+return {list,dirs:i?[]:dirs.map(([n,t,p])=>({n,t,p,on:true})),type:['Git','SVN'][i]||'本地目录',pending:i<2,problem:i===1?"连接 SVN 仓库超时，本地技能仍可正常使用。":"",last:'14:30',interval:15,auto:i?'':'14:32',events:[],denied:i===0}}
+let data={id:0,roots,sets:roots.map((_,i)=>init(i))}
+try{data=JSON.parse(localStorage.skillsHubV4)||data}catch{}
+let s,chosen,page=0,filter=0,q='',timer,busy=false
+const root=()=>data.roots[data.id],enabled=()=>s.dirs.filter(d=>d.on),save=()=>{try{localStorage.skillsHubV4=JSON.stringify(data)}catch{}}
+function activate(){s=data.sets[data.id];chosen=s.list.map(a=>a.sel);q='';filter=page=0;render()}
+const conflict=(a,d)=>a.n==='api-docs'&&d.p===dirs[2][2]&&data.id===0?'路径已被独立安装占用，已保留原内容':a.n==='browser-test'&&d.p===dirs[3][2]&&s.denied?'权限不足，等待授权':''
+const failures=a=>a.sel?enabled().filter(d=>conflict(a,d)):[]
+const status=a=>!a.sel?'off':failures(a).length?'err':a.dirty||!enabled().length?'warn':'ok'
+const badge=(key,t)=>'<span class="badge '+key+'">'+I(key)+E(t||({ok:'已同步',off:'未勾选',err:'部分失败',warn:'待同步'})[key])+'</span>'
+const tile=a=>{let [bg,fg]=colors[a.c].split(' ');return '<span class="tile" style="--bg:#'+bg+';--fg:#'+fg+'">'+I(a.k)+'</span>'}
+const pages=['技能库','同步目录','同步记录','源仓库'],icons=['book','folder','history','git']
+const count=()=>chosen.filter(Boolean).length,changes=()=>s.list.some((a,i)=>a.sel!==chosen[i])
+function go(i){page=i;modal.close();render()}
+function render(){
+let remote=s.type!=='本地目录'&&root(), errors=s.list.filter(a=>status(a)==='err').length
+const nav=i=>B(pages[i]+'<i class="sp"></i>'+(i===0?'<span class="num">'+s.list.length+'</span>':i===2&&errors?'<span class="num err">'+errors+'</span>':''),'go('+i+')',icons[i],i===page?'active':'')
+app.innerHTML=`<aside class="col"><div class="brand flex">${logo}Skills Hub</div>
+<div class="label">工作区</div><nav>${nav(0)}${nav(1)}${nav(2)}</nav><div class="label">配置</div><nav>${nav(3)}</nav>
+<div class="sp"></div>${hills}<div class="flex daemon"><i class="dot"></i><div class="sp"><b>后台运行中</b><small>${enabled().length?'每 15 分钟同步一次':'本地定时同步已暂停'}</small></div>${X('运行与退出','runtime()','more')}</div></aside>
+<main class="col"><header class="flex">${B('<span>'+E(root()||'选择源文件夹')+'</span>'+(root()?'<b class="num">'+s.type+'</b>':'')+I('down'),'sources()','folder','plain source')}<div class="sp"></div>
+${remote?B(s.problem?'远端检查失败':s.pending?'远端有更新':'远端已是最新','remoteInfo()',s.problem?'err':s.pending?'cloud':'ok',s.pending||s.problem?'remote':'plain muted'):''}<div class="vline"></div>${X('关闭窗口并在后台运行','hideApp()','close')}</header>
+<section class="col"><div class="flex title"><h1>${pages[page]}</h1>${page===0?'<span class="num">'+s.list.length+'</span>':''}<div class="sp"></div>${!root()?'' :page===0?B('检查变更','batch(true)','check','',s.list.length?'':'disabled')+B('新建 Skill','edit(-1)','plus','primary'):page===1?B('添加目录','directory(-1)','plus','primary'):page===3?B('切换源','sources()','folder'):''}</div>
+${!root()?empty('尚未选择源文件夹','选择一个本地文件夹，加载其中有效的 Skills。',B('选择文件夹','sources()','folder','primary')):page===0?`<div class="flex tools between"><label class="search">${I('search')}<input type="search" id="query" placeholder="搜索名称或描述" value="${E(q)}" oninput="q=this.value;drawList()"><kbd>/</kbd></label><div class="tabs flex" id="tabs"></div></div><div class="table" id="rows"></div><div class="sp"></div>`:'<div class="scroll"><div class="stack">'+[null,targets,records,repo][page]()+'</div></div>'}</section>${!page&&root()?'<footer class="flex" id="bar"></footer>':''}</main>`
+if(!page&&root())drawList()
+}
+function empty(t,d,action=''){return '<div class="empty">'+I('folder')+'<h2>'+t+'</h2>'+d+action+'</div>'}
+const match=(a,i,f)=>[true,chosen[i],status(a)==='warn',status(a)==='err',!chosen[i]][f]&&(a.n+' '+a.d).toLowerCase().includes(q.trim().toLowerCase())
+function drawList(keep=false){
+let rows=$('#rows'),pos=keep?rows.scrollTop:0
+$('#tabs').innerHTML=['全部','已勾选','待同步','异常','未勾选'].map((t,f)=>B(t+'<span>'+s.list.filter((a,i)=>match(a,i,f)).length+'</span>','filter='+f+';drawList()','','plain '+(filter===f?'on':''))).join('')
+let ids=s.list.map((_,i)=>i).filter(i=>match(s.list[i],i,filter))
+rows.innerHTML=ids.length?`<div class="row head"><input type="checkbox" id="all" aria-label="全选当前结果" onchange="toggleAll(this.checked)"><span>技能名称</span><span>内容版本</span><span>同步状态</span><span>最近同步</span><span></span></div>`+ids.map(i=>{
+let a=s.list[i]
+return `<div class="row" onclick="detail(${i})"><input type="checkbox" aria-label="选择 ${E(a.n)}" ${chosen[i]?'checked':''} onclick="event.stopPropagation()" onchange="chosen[${i}]=this.checked;drawList(true)"><div class="name flex">${tile(a)}<div><b>${E(a.n)}</b><small>${E(a.d)}</small></div></div><span class="rev">r${a.v}</span>${chosen[i]!==a.sel?badge('warn',chosen[i]?'待加入':'待移除'):badge(status(a))}<span class="time">${a.at?'今天 '+a.at:'—'}</span>${X('更多操作','event.stopPropagation();menu(event,'+i+')','more')}</div>`}).join(''):s.list.length?empty('没有匹配的技能','请尝试其他关键词或筛选条件。',B('显示全部','goReset()','','plain link')):empty('源文件夹为空','新建 Skill 后可勾选并同步。')
+if(ids.length){$('#all').checked=ids.every(i=>chosen[i]);$('#all').indeterminate=!$('#all').checked&&ids.some(i=>chosen[i])}
+rows.scrollTop=pos
+$('#bar').innerHTML=`已勾选 <strong>${count()}</strong> / ${s.list.length} 项 <div class="vline"></div>${B(enabled().length?'同步到 '+enabled().length+' 个目录'+I('right'):'设置同步目录'+I('right'),'go(1)','folder','plain link')}<div class="sp"></div>${changes()?B('撤销选择','chosen=s.list.map(a=>a.sel);drawList(true)','','plain muted'):''}${B(changes()?enabled().length?'保存并同步':'保存选择':'同步所选','batch(false)','sync','primary',changes()||count()&&enabled().length?'':'disabled')}`
+}
+function goReset(){filter=0;q='';go(0)}
+function toggleAll(v){s.list.forEach((a,i)=>{if(match(a,i,filter))chosen[i]=v});drawList(true)}
+function pop(t,body,foot='',drawer=false){
+modal.className=drawer?'drawer':''
+modal.innerHTML='<div class="dialoghead flex between"><h2>'+t+'</h2>'+X('关闭','modal.close()','close')+'</div><div class="body stack">'+body+'<div id="error" class="notice"></div></div>'+(foot?'<div class="dialogfoot flex">'+foot+'</div>':'')
+if(!modal.open)modal.showModal()
+modal.focus();modal.scrollTop=0
+}
+const actions=(t,fn,danger=false)=>B('取消','modal.close()')+B(t,fn,'','primary'+(danger?' danger':''))
+const error=t=>{$('#error').textContent=t;$('#error').scrollIntoView({block:'nearest'})}
+const toast=t=>{clearTimeout(timer);$('#toast').textContent=t;timer=setTimeout(()=>$('#toast').textContent='',3000)}
+const field=(t,id,v='',multi=false)=>'<label class="field">'+t+(multi?'<textarea id="'+id+'">'+E(v)+'</textarea>':'<input id="'+id+'" value="'+E(v)+'">')+'</label>'
+const val=id=>$('#'+id).value.trim()
+function menu(e,i){
+closeMenu()
+let pos=e.currentTarget.getBoundingClientRect(),m=document.createElement('div');m.className='menu';m.style.cssText='right:'+(innerWidth-pos.right)+'px;top:'+Math.max(0,Math.min(innerHeight-197,pos.bottom))+'px'
+m.innerHTML=[['查看详情','detail','file'],['编辑','edit','pen'],['重命名','renameSkill','rename'],['同步结果','results','history'],['删除','removeSkill','trash']].map(([t,fn,k])=>B(t,fn+'('+i+')',k,'plain '+(k==='trash'?'danger':''))).join('');document.body.append(m)
+}
+function closeMenu(){$('.menu')?.remove()}
+document.addEventListener('click',closeMenu)
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();if(e.key==='/'&&!modal.open&&$('#query')&&document.activeElement!==$('#query')){e.preventDefault();$('#query').focus()}})
+modal.oncancel=e=>{if(busy)e.preventDefault()}
+modal.onclick=e=>{if(e.target===modal&&!busy){let r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()}}
+
+const line=(title,desc,end='',start='')=>'<div class="flex line">'+start+'<div class="sp" style="min-width:0"><b>'+title+'</b><small>'+desc+'</small></div>'+end+'</div>'
+const note=(msg,warn=false)=>'<div class="note '+(warn?'warn':'')+'">'+msg+'</div>'
+const box=(html)=>'<div class="box">'+html+'</div>'
+const msg=(t,d)=>pop(t,d,B('完成','modal.close()','','primary'))
+const path=(a,d)=>E(d.p+'/'+a.n)
+function links(a){return enabled().filter(d=>a.sel&&!conflict(a,d)).map(d=>'<small>'+path(a,d)+'</small>').join('')||'<small>无受管链接</small>'}
+function detail(i){
+let a=s.list[i],hash=Array.from({length:4},(_,j)=>((a.v*11537365+(a.c+1)*9451689)*(37+j*79)>>>0).toString(16).padStart(8,'0')).join('')
+pop('技能详情',`<div class="flex">${tile(a)}<div class="sp" style="overflow-wrap:anywhere"><h2>${E(a.n)}</h2><small>${E(a.d)}</small></div>${badge(status(a))}</div>
+<div class="stack">${note('相对路径　<code>'+E(a.n)+'/SKILL.md</code><br>内容版本　r'+a.v+'　 · 　最近同步　'+(a.at?'今天 '+a.at:'—')+'<br>MD5　　　<code>'+(a.v?hash:'尚未记录')+'</code>')}
+${a.dirty?note('内容已修改，手动同步后更新版本记录。',true):''}
+<div class="flex between"><h3>SKILL.md</h3>${B('编辑','edit('+i+')','pen','plain link')}</div><pre>${E(a.body)}</pre>
+<h3>附属文件 · ${a.files.length}</h3>${a.files.map((f,j)=>B(E(f.name)+'<i class="sp"></i>'+I('right'),'viewFile('+i+','+j+')',f.size!=null?'image':'file','listbtn')).join('')||'<small>暂无附属文件</small>'}
+<hr><div class="flex between"><h3>目录同步结果</h3>${B('查看全部','results('+i+')','','plain link')}</div>${resultLines(a,i)}</div>`,B('删除','removeSkill('+i+')','trash','plain danger')+'<div class="sp"></div>'+B('重命名','renameSkill('+i+')','rename')+B('编辑 Skill','edit('+i+')','pen','primary'),true)
+}
+function viewFile(i,j){let f=s.list[i].files[j];pop('附属文件','<code>'+E(f.name)+'</code>'+(f.size!=null?note('二进制文件 · '+f.size+' 字节'):'<pre>'+E(f.text)+'</pre>'),B('返回详情','detail('+i+')'))}
+let files
+function edit(i){
+let a=s.list[i]||{files:[]};files=structuredClone(a.files)
+pop(i<0?'新建 Skill':'编辑 '+E(a.n),(i<0?field('名称','name'):'')+field('描述','desc',a.d)+field('SKILL.md 正文','body',a.body,true)+`<div class="flex between"><h3>附属文件</h3><label class="btn">${I('plus')}导入文件<input type="file" hidden multiple onchange="importFiles(this)"></label></div><div id="files"></div>`,actions(i<0?'创建':'保存修改','storeEdit('+i+')'),true);drawFiles()
+}
+function drawFiles(){
+$('#files').innerHTML=files.map((f,j)=>'<div class="line"><div class="flex">'+I(f.size!=null?'image':'file')+'<div class="sp" style="overflow-wrap:anywhere">'+E(f.name)+'</div>'+X('移除附件','files.splice('+j+',1);drawFiles()','trash')+'</div>'+(f.size!=null?'<small>'+f.size+' 字节</small>':'<label class="field"><textarea style="min-height:82px" oninput="files['+j+'].text=this.value">'+E(f.text)+'</textarea></label>')+'</div>').join('')||'<small>暂无附属文件</small>'
+}
+async function importFiles(el){
+let list=files
+for(let f of el.files){
+if([...(list.map(x=>x.name)),'SKILL.md'].some(n=>n.toLowerCase()===f.name.toLowerCase())){error('文件名重复 · '+f.name);continue}
+list.push(f.type.startsWith('text/')||/\.(md|js|json|py|yaml|txt)$/i.test(f.name)?{name:f.name,text:await f.text()}:{name:f.name,size:f.size})
+}
+if(list===files&&el.isConnected){drawFiles();el.value=''}
+}
+function valid(n,i){if(!n||/[\\/:*?"<>|]/.test(n)||/^\.+$/.test(n))return error('请输入有效的 Skill 名称。');if(s.list.some((a,j)=>j!==i&&a.n.toLowerCase()===n.toLowerCase()))return error('名称重复，请检查大小写。');return true}
+function storeEdit(i){
+let n=i<0?val('name'):s.list[i].n;if(!valid(n,i))return
+if(!val('body'))return error('请补充 SKILL.md 正文。')
+let edit={d:val('desc'),body:$('#body').value,files}
+if(i<0){s.list.unshift({...make([n,'','box',0],9),...edit,dirty:true});chosen.unshift(false);q='';filter=0}
+else{let a=s.list[i];if(a.body!==edit.body||a.d!==edit.d||JSON.stringify(a.files)!==JSON.stringify(files))Object.assign(a,edit,{dirty:true,edited:true})}
+save();go(0);toast(i<0?'已创建，默认未勾选':'已保存到当前源')
+}
+function impact(a){return '<h3>源目录</h3><code>'+E(root()+'/'+a.n)+'</code><h3>受影响的受管链接</h3>'+links(a)}
+function renameSkill(i){pop('重命名 Skill',field('新名称','name',s.list[i].n)+impact(s.list[i])+note('同步更新上述链接，保留原有勾选状态。'),actions('确认重命名','applyName('+i+')'))}
+function applyName(i){let n=val('name');if(!valid(n,i))return;let a=s.list[i];a.n=n;log('重命名',a);save();goReset();results(i)}
+function removeSkill(i){let a=s.list[i];pop('删除 '+E(a.n)+'？',impact(a)+note('将删除源文件和可核验的受管链接。已有独立安装会保留。此操作无法撤销。',true),actions('确认删除','removeNow('+i+')',true))}
+function removeNow(i){let a=s.list[i];log('删除源 Skill',a,true,a.sel?enabled():[]);s.list.splice(i,1);chosen.splice(i,1);save();go(0);toast('已删除 '+a.n)}
+function resultLines(a,i){
+if(!a.sel)return '<small>未勾选，不参与分发。</small>'
+return enabled().map(d=>{let error=conflict(a,d);return line(E(d.n),path(a,d)+(error?'<div class="notice">'+error+'</div>':''),error?B('重试','retry('+i+','+s.dirs.indexOf(d)+')'):badge('ok','已安装'))}).join('')||'<small>尚未授予目录同步资格。</small>'
+}
+function results(i){let a=s.list[i];pop(E(a.n)+' · 同步结果','<div>'+resultLines(a,i)+'</div>',B('查看详情','detail('+i+')')+B('完成','modal.close()','','primary'))}
+function retry(i,j){let a=s.list[i],d=s.dirs[j];if(!a?.sel||!d.on)return msg('重试已停止',note('请检查勾选状态和目录资格。'))
+if(conflict(a,d).includes('权限'))pop('请求写入权限','<code>'+path(a,d)+'</code>'+note('仅为当前操作申请权限，创建指向 '+E(root()+'/'+a.n)+' 的目录链接。'),actions('授权并重试','authorize('+i+')'))
+else pop('路径仍被占用','<code>'+path(a,d)+'</code>'+note('无法核验归属，已保留现有安装。请在外部处理占用后重试，或在同步目录中更换路径。',true),B('同步目录','go(1)')+B('重新核验','results('+i+')','','primary'))}
+function authorize(i){s.denied=false;let a=s.list[i];a.at=now();log('授权重试',a);save();go(page);results(i)}
+function log(t,a,remove=false,ds=enabled()){
+s.events.unshift({t,n:a.n,at:now(),rows:ds.filter(d=>!remove||!conflict(a,d)).map(d=>[d.p+'/'+a.n,remove?'已清理':conflict(a,d)||'已安装'])})
+}
+function batch(check){
+let ids=s.list.map((_,i)=>i).filter(i=>check||chosen[i]||s.list[i].sel)
+if(!ids.length)return
+busy=true;pop(check?'正在检查变更':'正在保存并同步','<progress max="'+ids.length+'" value="0"></progress><small id="step"></small>');$('.dialoghead button').disabled=true
+let j=0
+let task=setInterval(()=>{
+let a=s.list[ids[j]];$('#step').textContent=a.n+' · '+(++j)+' / '+ids.length;$('progress').value=j
+if(j<ids.length)return
+clearInterval(task);busy=false
+let body=ids.map(i=>{
+let a=s.list[i],removed=a.sel&&!chosen[i]
+if(check){if(a.external){a.external=false;a.dirty=true}}
+else{
+if(removed){log('取消勾选',a,true);a.at=''}
+a.sel=chosen[i]
+if(a.sel&&enabled().length){if(a.dirty||a.external){a.v++;a.dirty=a.external=false}if(failures(a).length<enabled().length)a.at=now();log('手动同步',a)}
+}
+let t=check?(a.dirty?'内容已修改':'内容无变化'):removed?'已清理受管链接':enabled().length?'已核验 '+(enabled().length-failures(a).length)+' / '+enabled().length+' 个目录':'已保存选择'
+return line(E(a.n),t,failures(a).length?B('查看失败项','results('+i+')','','plain danger'):a.sel?B('详情','results('+i+')','','plain link'):'',I(failures(a).length?'err':a.dirty?'warn':'ok'))
+}).join('')
+save();render()
+pop(check?'变更检查结果':'同步结果',(!enabled().length?note('尚未授权同步目录，选择已保存。',true):'')+'<div>'+body+'</div>',(!enabled().length?B('设置同步目录','go(1)'):'')+B('完成','modal.close()','','primary'))
+},Math.max(10,Math.min(95,900/ids.length)))
+}
+function targets(){
+return note('已授权 '+enabled().length+' 个目录。当前源中已勾选的 '+s.list.filter(a=>a.sel).length+' 个 Skills 将同步到所有已授权目录。')+
+['用户级','项目级','自定义'].map(t=>{let ds=s.dirs.filter(d=>d.t===t);return ds.length?'<h3>'+t+'目录</h3>'+box(ds.map(d=>{let i=s.dirs.indexOf(d);return line(E(d.n),E(d.p),badge(d.on?'ok':'off',d.on?'已授权':'未授权')+B('更换','directory('+i+')')+B(d.on?'撤销资格':'授予资格','grant('+i+')','','plain '+(d.on?'danger':'link')),I('folder'))}).join('')):''}).join('')+(!s.dirs.length?empty('还没有同步目录','添加 Agent 用户级目录、项目级目录或自定义路径。'):'')
+}
+let pendingDir
+function directory(i){let d=s.dirs[i]||{};pop(i<0?'添加同步目录':'更换同步目录','<label class="field">目录类型<select id="kind">'+['用户级','项目级','自定义'].map(t=>'<option '+(t===d.t?'selected':'')+'>'+t+'</option>').join('')+'</select></label>'+field('Agent 或项目名称','name',d.n)+field('Skills 目录绝对路径','path',d.p)+ (d.p?note('原目录 · '+E(d.p)):''),actions('下一步','verifyDir('+i+')'))}
+const overlaps=(a,b)=>a===b||a.startsWith(b+'/')||b.startsWith(a+'/')
+function verifyDir(i){let p=val('path').replace(/\\/g,'/').replace(/\/+$/,''),n=val('name')
+if(!n||!/^([a-z]:)?\/.+/i.test(p)||p.split('/').some(v=>v==='..'||v==='.'))return error('请填写名称及完整的绝对路径。')
+if(data.roots.some(r=>overlaps(r,p)))return error('同步目录与源目录相同或互相嵌套。')
+if(s.dirs.some((d,j)=>j!==i&&d.p===p))return error('该路径已配置。')
+pendingDir={n,p,t:val('kind'),on:true};grant(i,true)}
+function grant(i,replace=false){
+let d=s.dirs[i],next=replace?pendingDir:{...d,on:!d.on};pendingDir=next
+pop(replace&&d?'确认更换目录':next.on?'授予同步资格':'撤销同步资格',(d?.on?'<h3>清理以下受管链接</h3><code>'+E(d.p)+'</code>'+s.list.filter(a=>a.sel&&!conflict(a,d)).map(a=>'<small>'+path(a,d)+'</small>').join(''):'')+(next.on?'<h3>授权目录</h3><code>'+E(next.p)+'</code>同步 '+s.list.filter(a=>a.sel).length+' 个已勾选的 Skills。':'')+note('保留目录本身和已有独立安装。未核验的路径不会被覆盖或删除。'),actions('确认','commitDir('+i+')'))}
+function commitDir(i){let d=s.dirs[i],next=pendingDir,body=''
+for(let a of s.list.filter(a=>a.sel)){
+if(d?.on){log('撤销资格',a,true,[d]);body+=line(E(a.n),path(a,d),badge(conflict(a,d)?'off':'ok',conflict(a,d)?'已保留':'已清理'))}
+if(next.on){log('授予资格',a,false,[next]);let e=conflict(a,next);body+=line(E(a.n),path(a,next)+(e?'<div class="notice">'+e+'</div>':''),e?B('查看','results('+s.list.indexOf(a)+')'):badge('ok','已安装'))}}
+if(i<0)s.dirs.push(next);else s.dirs[i]=next
+save();go(1);msg('目录资格已更新',body?'<div>'+body+'</div>':'已保存，当前没有勾选的技能。')}
+
+function records(){
+let errors=s.list.filter(a=>failures(a).length)
+return box(line('本地定时同步',enabled().length?'每 15 分钟核验已勾选的受管链接':'没有已授权目录，定时同步已暂停',s.auto?B('最近一次 · '+s.auto+I('right'),'scheduled()','','plain link'):badge('off','暂无记录'),I('history')))+
+(errors.length?'<h3>待处理 · '+errors.length+'</h3>'+box(errors.map(a=>failures(a).map(d=>line(E(a.n),path(a,d)+'<br>'+conflict(a,d),B('重试','retry('+s.list.indexOf(a)+','+s.dirs.indexOf(d)+')'),badge('err','失败'))).join('')).join('')):'')+
+'<h3>最近操作</h3>'+box(s.events.slice(0,60).map((e,i)=>line(E(e.t)+' · '+E(e.n),e.at,B('查看结果','eventInfo('+i+')','right','plain link'))).join('')+(s.auto?line('定时同步 · 7 个 Skills','今天 14:32',B('查看结果','scheduled()','right','plain link')):'')||'暂无操作记录')}
+function eventInfo(i){let e=s.events[i];msg(E(e.t)+' · '+E(e.n),'<div>'+e.rows.map(([p,t])=>line(E(t),E(p))).join('')+'</div>')}
+function scheduled(){msg('定时同步 · 14:32',note('共核验 28 条路径，26 条成功，2 条待处理。')+'<div>'+dirs.map(([n,t,p],i)=>line(n,p+(i===2?'/api-docs · 路径冲突':i===3?'/browser-test · 权限不足':''),badge(i<2?'ok':'err',i<2?'7 / 7':'6 / 7'))).join('')+'</div>')}
+function sources(){
+pop('选择源文件夹','<small>每个源独立保存勾选和目录资格。切换时保留原有文件和链接。</small><div>'+data.roots.map((r,i)=>B('<div class="sp">'+E(r)+'</div><span class="num">'+data.sets[i].type+'</span>'+I(data.id===i?'ok':'right'),'switchTo('+i+')','folder','listbtn '+(data.id===i?'active':''))).join('')+B('/mnt/archive/skills<i class="sp"></i>不可访问',"error(&quot;/mnt/archive/skills · 无读取权限，已保留原配置。&quot;)",'folder','listbtn muted')+'</div>'+(root()?B('预览首次启动','switchTo(-1)','folder','plain link'):''))
+}
+function switchTo(i){if(changes()&&data.id!==i)return pop('有未保存的勾选',note('切换后将放弃本次尚未保存的勾选。',true),actions('放弃并切换','choose('+i+')'));choose(i)}
+function choose(i){if(i===data.id)return modal.close();if(i===-1)data.sets[-1]={list:[],dirs:[],type:'本地目录',events:[]};data.id=i;save();modal.close();activate()}
+function repo(){
+return box(line('当前源文件夹',E(root()),badge('ok',s.type),I('folder'))+line('源目录监听','整项新增后默认不勾选，整项删除后清理受管链接。',badge('ok','运行中'),I('sync')))+(s.type==='本地目录'?note('普通本地目录，无需检查远端。'):remoteBlock()+box('<h3>远端检查间隔</h3><p class="muted">后台仅检查状态，点击更新才会拉取远端内容。</p><br><div class="flex">每 <input class="interval" id="interval" type="number" value="'+s.interval+'" min="1"> 分钟 '+B('保存间隔','interval()')+'</div><div class="notice" id="validation"></div>'))
+}
+function interval(){let v=Number(val('interval'));if(!Number.isSafeInteger(v)||v<1)return $('#validation').textContent='请输入至少 1 分钟的正整数。';s.interval=v;save();render();toast('检查间隔已保存')}
+function remoteBlock(){
+return box(line(s.type+' · '+(s.problem?'远端检查失败':s.pending?'远端有更新':'已是最新'),'最近检查 · 今天 '+s.last+'　每 '+s.interval+' 分钟只读检查',badge(s.problem?'err':s.pending?'warn':'ok',s.problem?'检查失败':s.pending?'可更新':'无变化'),I('cloud'))+'<div class="stack">'+(s.problem?note(s.problem,true):'')+'<div class="flex">'+B(s.problem?'重试检查':'立即检查','checkRemote()','sync')+(s.pending&&!s.problem?B('更新','pull()','cloud','primary'):'')+'</div></div>')
+}
+function remoteInfo(){pop('远端仓库状态','<code>'+E(root())+'</code>'+remoteBlock()+note('仅检查远端状态。更新需要手动触发。'),B('检查间隔设置','go(3)','','plain link'))}
+function checkRemote(){s.last=now();s.problem='';save();render();remoteInfo();$('.body').insertAdjacentHTML('beforeend','<small>只读检查完成，未修改本地文件。</small>')}
+function pull(){
+if(!s.pending||s.problem)return
+let changed=s.list.find(a=>a.n==='code-review'),deleted=s.list.find(a=>a.n==='technical-writer')
+if(s.list.some(a=>a.n.toLowerCase()==='repo-inspect')||changed?.edited||deleted?.edited)return pop('更新已中止',note('本地修改与远端冲突，已保留本地内容。请在仓库中解决冲突后重试。',true),actions('重试','pull()'))
+let report=''
+if(!s.list.some(a=>a.n.toLowerCase()==='repo-inspect')){s.list.unshift({...make(['repo-inspect','分析仓库结构与模块依赖','box',1],9)});chosen.unshift(false);report+=line('repo-inspect','新增 · 默认未勾选')}
+if(deleted){let i=s.list.indexOf(deleted);if(deleted.sel)log('远端删除',deleted,true);s.list.splice(i,1);chosen.splice(i,1);report+=line('technical-writer','源已删除 · 已清理可核验链接')}
+if(changed){changed.external=true;changed.body+='\n4. 检查测试覆盖范围。';report+=line('code-review','正文已更新 · 请手动检查变更')}
+s.pending=false;s.last=now();save();goReset();pop('远端更新完成','<div>'+report+'</div>',B('完成','modal.close()')+B('检查变更','batch(true)','check','primary'))
+}
+function runtime(){pop('后台运行',note('关闭窗口后继续监听当前源，定时核验受管链接。退出后停止全部任务。')+line('本地同步',enabled().length?'每 15 分钟':'已暂停')+(s.type!=='本地目录'?line('远端只读检查','每 '+s.interval+' 分钟'):''),B('退出应用','hideApp(true)','exit','plain danger')+B('转入后台','hideApp()','','primary'))}
+function hideApp(exit=false){
+modal.close();app.innerHTML='<div class="empty" style="grid-column:1/-1;align-self:center">'+logo+'<h2>Skills Hub</h2><p>'+(exit?'已退出，全部任务已停止。':'正在后台运行')+'</p>'+B(exit?'启动应用':'重新打开主窗口','render()','','primary')+(exit?'':B('退出应用','hideApp(true)','','plain danger'))+'</div>'
+}
+if(data.id<0)data.sets[-1]={list:[],dirs:[],type:'本地目录',events:[]}
+activate()
+</script></html>
