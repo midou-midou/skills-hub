@@ -188,7 +188,7 @@ func shadButton(c *ui.Context, theme Theme, label, variant string, icon *ui.SVG,
 		}
 	}
 
-	btn = btn.Background(fill)
+	btn = buttonMotion(btn).Background(fill)
 
 	fontSize := float32(FontSizeM)
 	iconSize := float32(14)

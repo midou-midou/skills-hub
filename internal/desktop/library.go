@@ -174,6 +174,7 @@ func (a *App) installationsForLocked(skillID string) []skills.Installation {
 
 func (a *App) beginCreateLocked() {
 	a.editMode = 1
+	a.editPreview = false
 	a.editName = ""
 	a.editDesc = ""
 	a.editBody = ""
@@ -186,10 +187,11 @@ func (a *App) beginCreateLocked() {
 func (a *App) beginEditFileLocked(skillID, rel string) {
 	text, digest, err := a.svc.ReadSkillText(skillID, rel)
 	if err != nil {
-		a.editMessage = err.Error()
+		a.pushNoticeLocked(NoticeError, "读取文件失败", err.Error(), nil)
 		return
 	}
 	a.editMode = 2
+	a.editPreview = false
 	a.editName = ""
 	a.editDesc = ""
 	a.editBody = text
@@ -205,7 +207,7 @@ func (a *App) renderEditor(c *ui.Context) {
 	title := "编辑文件 · " + a.editFile
 	desc := ""
 	if a.editMode == 1 {
-		title = "新建 Skill"
+		title = "新建技能"
 
 	}
 	Card(c, t).FillWidth().Children(func() {
@@ -230,7 +232,8 @@ func (a *App) renderEditor(c *ui.Context) {
 			ui.TextArea(c, &a.editBody).FillWidth().Lines(10, 26)
 		})
 		if a.editMessage != "" {
-			ShadAlert(c, t, "", a.editMessage, "warning")
+			a.pushNoticeLocked(NoticeWarning, a.editMessage, "", nil)
+			a.editMessage = ""
 		}
 		if a.editConflict {
 			ui.Row(c).Gap(SpacingS).Children(func() {
@@ -251,6 +254,9 @@ func (a *App) renderEditor(c *ui.Context) {
 		ui.Row(c).FillWidth().Gap(SpacingS).Children(func() {
 			ui.Spacer(c).Grow(1)
 			if a.editMode != 3 && ShadButton(c, t, "取消", "ghost").Clicked() {
+				if a.editMode == 1 {
+					a.detailOpen = false
+				}
 				a.editMode = 0
 				a.editMessage = ""
 			}
@@ -259,7 +265,7 @@ func (a *App) renderEditor(c *ui.Context) {
 			}
 			label := "保存"
 			if a.editMode == 1 {
-				label = "创建 Skill"
+				label = "创建技能"
 			}
 			if !a.editConflict && ShadButton(c, t, label, "primary").Clicked() {
 				a.saveEditorLocked(false)
@@ -279,25 +285,29 @@ func (a *App) saveEditorLocked(sync bool) {
 	a.editMessage = ""
 	switch mode {
 	case 1:
-		a.startTaskLocked("创建 Skill", func() error {
-			created, err := a.svc.CreateSkill(name, desc, body)
-			a.mu.Lock()
-			defer a.mu.Unlock()
+		trimmedName := strings.TrimSpace(name)
+		if trimmedName == "" {
+			a.pushNoticeLocked(NoticeWarning, "请输入技能名称", "名称不能为空，例如 code-review", nil)
+			return
+		}
+		a.startTaskLocked("创建技能", func() error {
+			created, err := a.svc.CreateSkill(trimmedName, strings.TrimSpace(desc), body)
 			if err != nil {
-				a.editMessage = err.Error()
-			} else {
-				a.selected = created.ID
-				a.editMode = 0
-				a.detailTab = 0
+				return err
 			}
-			return err
+			a.mu.Lock()
+			a.selected = created.ID
+			a.editMode = 0
+			a.editPreview = false
+			a.detailTab = 0
+			a.mu.Unlock()
+			return nil
 		}, nil)
 	case 2, 3:
 		a.startJobLocked("保存 "+file, func() ([]skills.Result, error) {
 			_, err := a.svc.SaveSkillText(selected, file, body, expected)
 			if err != nil {
 				a.mu.Lock()
-				a.editMessage = err.Error()
 				a.editConflict = errors.Is(err, skills.ErrVersionConflict)
 				a.mu.Unlock()
 				return nil, err
@@ -309,8 +319,9 @@ func (a *App) saveEditorLocked(sync bool) {
 			a.mergeChecks(a.svc.Check([]string{selected}, nil))
 			return results, nil
 		}, func() {
-			if a.editMessage == "" {
+			if !a.editConflict {
 				a.editMode = 0
+				a.editPreview = false
 			}
 			a.loadDetailLocked()
 		})
@@ -596,9 +607,6 @@ func (a *App) renderRemote(c *ui.Context, theme Theme) {
 	}
 	if !status.CheckedAt.IsZero() {
 		SubtleText(c, theme, "最近检查 "+status.CheckedAt.Local().Format("2006-01-02 15:04"))
-	}
-	if status.Message != "" {
-		ShadAlert(c, theme, "远端操作失败", status.Message, "warning")
 	}
 	if a.remoteIntervalSource != a.config.RepoSource {
 		a.remoteIntervalSource = a.config.RepoSource

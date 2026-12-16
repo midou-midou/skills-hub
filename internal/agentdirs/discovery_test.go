@@ -129,3 +129,57 @@ func TestEnsureDefaultsSkipsRepoSourceOverlap(t *testing.T) {
 		t.Fatalf("config should remain valid: %v", err)
 	}
 }
+
+func TestDiscoverInDir(t *testing.T) {
+	root := t.TempDir()
+	for _, rel := range []string{
+		filepath.Join(".claude", "skills"),
+		".cursor",
+		filepath.Join(".customagent", "skills"),
+		".git",
+		".github",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, rel), 0755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+	}
+
+	got := DiscoverInDir(root)
+	byAgent := map[string]DiscoveredDir{}
+	for _, item := range got {
+		byAgent[item.Agent] = item
+	}
+	if len(byAgent) != 3 {
+		t.Fatalf("expected 3 discovered dirs (claude, cursor, customagent), got %+v", got)
+	}
+	if !byAgent["claude"].Exists || byAgent["claude"].Relative != ".claude/skills" {
+		t.Fatalf("unexpected claude entry: %+v", byAgent["claude"])
+	}
+	if byAgent["cursor"].Exists || byAgent["cursor"].Relative != ".cursor/skills" {
+		t.Fatalf("unexpected cursor entry: %+v", byAgent["cursor"])
+	}
+	if !byAgent["customagent"].Exists || byAgent["customagent"].Relative != ".customagent/skills" {
+		t.Fatalf("unexpected customagent entry: %+v", byAgent["customagent"])
+	}
+}
+
+func TestDiscoverInDirDirectAgentFolder(t *testing.T) {
+	base := t.TempDir()
+	agentDir := filepath.Join(base, ".codebuddy")
+	if err := os.MkdirAll(filepath.Join(agentDir, "skills"), 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	got := DiscoverInDir(agentDir)
+	if len(got) != 1 || got[0].Agent != "codebuddy" || got[0].Relative != "skills" {
+		t.Fatalf("expected codebuddy/skills, got %+v", got)
+	}
+}
+
+func TestFolderLabel(t *testing.T) {
+	if got := FolderLabel(filepath.Join("C:", "Users", "me", ".codebuddy")); got != "codebuddy" {
+		t.Fatalf("expected codebuddy, got %q", got)
+	}
+	if got := FolderLabel(filepath.Join("C:", "Users", "me", "my-project")); got != "my-project" {
+		t.Fatalf("expected my-project, got %q", got)
+	}
+}

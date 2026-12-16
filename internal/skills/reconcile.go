@@ -41,6 +41,34 @@ func (s *Service) SetSyncSelection(ids []string) ([]Result, error) {
 	return s.reconcileLinks(store)
 }
 
+// SyncDefaultEligibility marks all configured directories that are not
+// explicitly disabled (SyncDisabled == false) as eligible sync targets.
+func (s *Service) SyncDefaultEligibility() error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	store, err := s.Store()
+	if err != nil {
+		return err
+	}
+	cfg := s.Config()
+	return store.Update(func(state *State) error {
+		ids := state.Profile.EligibleTargetIDs
+		for _, dir := range cfg.Directories {
+			if dir.SyncDisabled {
+				ids = slices.DeleteFunc(ids, func(item string) bool { return item == dir.ID })
+				continue
+			}
+			if !slices.Contains(ids, dir.ID) {
+				if err := platform.Separate(store.Root(), dir.Path); err == nil {
+					ids = append(ids, dir.ID)
+				}
+			}
+		}
+		state.Profile.EligibleTargetIDs = ids
+		return nil
+	})
+}
+
 // SetTargetEligibility changes whether a destination participates in sync.
 func (s *Service) SetTargetEligibility(id string, eligible bool) ([]Result, error) {
 	s.writeMu.Lock()

@@ -31,7 +31,8 @@ func (a *App) renderRenameModal(c *ui.Context) {
 		}
 
 		if a.renameMessage != "" {
-			ShadAlert(c, t, "", a.renameMessage, "warning")
+			a.pushNoticeLocked(NoticeWarning, a.renameMessage, "", nil)
+			a.renameMessage = ""
 		}
 
 		ui.Row(c).FillWidth().Gap(SpacingS).Children(func() {
@@ -81,7 +82,8 @@ func (a *App) renderDeleteModal(c *ui.Context) {
 		SubtleText(c, t, "任一受管链接无法解除时，源内容将被保留以便重试。")
 
 		if a.deleteMessage != "" {
-			ShadAlert(c, t, "", a.deleteMessage, "warning")
+			a.pushNoticeLocked(NoticeWarning, a.deleteMessage, "", nil)
+			a.deleteMessage = ""
 		}
 
 		ui.Row(c).FillWidth().Gap(SpacingS).Children(func() {

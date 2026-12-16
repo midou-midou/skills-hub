@@ -41,13 +41,14 @@ type Project struct {
 
 // AgentDirectory is one scan and install target root.
 type AgentDirectory struct {
-	ID        string    `json:"id"`
-	Agent     string    `json:"agent"`
-	Scope     Scope     `json:"scope"`
-	ProjectID string    `json:"projectId,omitempty"`
-	Path      string    `json:"path"`
-	Discovery Discovery `json:"discovery"`
-	ReadOnly  bool      `json:"readOnly,omitempty"`
+	ID           string    `json:"id"`
+	Agent        string    `json:"agent"`
+	Scope        Scope     `json:"scope"`
+	ProjectID    string    `json:"projectId,omitempty"`
+	Path         string    `json:"path"`
+	Discovery    Discovery `json:"discovery"`
+	ReadOnly     bool      `json:"readOnly,omitempty"`
+	SyncDisabled bool      `json:"syncDisabled,omitempty"`
 }
 
 // Config is the persisted application configuration.
@@ -151,6 +152,7 @@ type SourceProfile struct {
 	LastSourceResults          []Result         `json:"lastSourceResults,omitempty"`
 	RepoType                   vcs.Kind         `json:"repoType,omitempty"`
 	RepoRoot                   string           `json:"repoRoot,omitempty"`
+	LocalSyncIntervalMinutes   int              `json:"localSyncIntervalMinutes,omitempty"`
 	RemoteCheckIntervalMinutes int              `json:"remoteCheckIntervalMinutes,omitempty"`
 	SelectedSkillIDs           []string         `json:"selectedSkillIds,omitempty"`
 	EligibleTargetIDs          []string         `json:"eligibleTargetIds,omitempty"`

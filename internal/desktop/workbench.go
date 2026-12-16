@@ -3,11 +3,14 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"skills-hub/internal/skills"
 )
@@ -19,7 +22,12 @@ func (a *App) pickSource() {
 			return
 		}
 		a.mu.Lock()
-		a.startTaskLocked("切换源", func() error { return a.svc.SetRepoSource(paths[0]) }, func() {
+		a.startTaskLocked("切换源", func() error {
+			if err := a.svc.SetRepoSource(paths[0]); err != nil {
+				return err
+			}
+			return a.svc.SyncDefaultEligibility()
+		}, func() {
 			a.selected = ""
 			a.editMode = 0
 			a.checks = nil
@@ -46,8 +54,8 @@ func (a *App) renderLibrary(c *ui.Context) {
 	t := a.theme
 	if !a.svc.HasStore() {
 		ui.Column(c).Grow(1).FillWidth().Center().Gap(12).Children(func() {
-			EmptyState(c, t, "尚未选择源文件夹", "选择一个本地文件夹，加载其中有效的 Skills。")
-			if ShadButton(c, t, "选择文件夹", "primary").Clicked() {
+			EmptyState(c, t, "尚未选择技能库", "")
+			if ShadButton(c, t, "选择本地文件夹", "primary").Clicked() {
 				a.pickSource()
 			}
 		})
@@ -55,56 +63,32 @@ func (a *App) renderLibrary(c *ui.Context) {
 	}
 	profile := a.svc.Profile()
 	saved := profile.SelectedSkillIDs
-	if a.selectionDraft == nil {
-		a.selectionDraft = map[string]bool{}
-		for _, id := range saved {
-			a.selectionDraft[id] = true
-		}
-	}
 	var visible []skills.Skill
 	counts := map[string]int{}
-	total, changed := 0, false
+	filterOrder := []string{"全部", "已同步", "未同步"}
+	activeFilter := a.stateFilter
+	if !slices.Contains(filterOrder, activeFilter) {
+		activeFilter = "全部"
+	}
 	for _, skill := range a.skills {
-		checked := a.selectionDraft[skill.ID]
-		if checked {
-			total++
-		}
-		changed = changed || checked != slices.Contains(saved, skill.ID)
+		isSaved := slices.Contains(saved, skill.ID)
 		if !strings.Contains(strings.ToLower(skill.Name+" "+skill.Description), strings.ToLower(strings.TrimSpace(a.query))) {
 			continue
 		}
-		state, status := a.skillStateLocked(skill)
-		filters := []string{"全部"}
-		if checked {
-			filters = append(filters, "已勾选")
-		} else {
-			filters = append(filters, "未勾选")
-		}
-		if checked && (state == "待同步" || state == "未同步") {
-			filters = append(filters, "待同步")
-		}
-		if checked && status != skills.StatusOK && status != skills.StatusRetry {
-			filters = append(filters, "异常")
-		}
+		syncLabel, _ := a.skillSyncBadgeLocked(skill, isSaved)
+		filters := []string{"全部", syncLabel}
 		for _, filter := range filters {
 			counts[filter]++
 		}
-		if slices.Contains(filters, valueOr(a.stateFilter, "全部")) {
+		if slices.Contains(filters, activeFilter) {
 			visible = append(visible, skill)
 		}
 	}
 	ui.Row(c).FillWidth().Height(46).AlignItems(ui.Center).Gap(12).Children(func() {
 		v4Title(c, t, "技能库")
-		StatusBadge(c, t, fmt.Sprint(len(a.skills)), "default")
 		ui.Spacer(c).Grow(1)
-		if ShadButtonIcon(c, t, iconDiscover, "检查变更", "outline").Clicked() && !a.busy {
-			var checks []skills.CheckResult
-			a.startJobLocked("检查变更", func() ([]skills.Result, error) {
-				checks = a.svc.Check(nil, nil)
-				return checkResults(checks), nil
-			}, func() { a.checks = checks })
-		}
-		if ShadButtonIcon(c, t, iconPlus, "新建 Skill", "primary").Clicked() && !a.busy {
+		a.renderLibraryViewToggle(c)
+		if ShadButtonIcon(c, t, iconPlus, "新建技能", "primary").Clicked() && !a.busy {
 			a.beginCreateLocked()
 			a.detailOpen = true
 		}
@@ -112,9 +96,9 @@ func (a *App) renderLibrary(c *ui.Context) {
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
 		ui.SearchField(c, &a.query).Width(270).Placeholder("搜索名称或描述")
 		ui.Spacer(c).Grow(1)
-		for _, filter := range []string{"全部", "已勾选", "待同步", "异常", "未勾选"} {
+		for _, filter := range filterOrder {
 			style := "ghost"
-			if filter == valueOr(a.stateFilter, "全部") {
+			if filter == activeFilter {
 				style = "secondary"
 			}
 			if ShadButtonSm(c, t, fmt.Sprintf("%s  %d", filter, counts[filter]), style).Clicked() {
@@ -122,124 +106,336 @@ func (a *App) renderLibrary(c *ui.Context) {
 			}
 		}
 	})
-	ui.Column(c).Grow(1).FillWidth().Border(1, t.Border).Radius(12).Children(func() {
-		checked := len(visible) > 0 && slices.IndexFunc(visible, func(s skills.Skill) bool { return !a.selectionDraft[s.ID] }) < 0
-		wasChecked := checked
-		ui.Row(c).FillWidth().Height(42).PaddingX(18).Gap(10).AlignItems(ui.Center).Background(t.Card2).Children(func() {
-			ui.Checkbox(c, &checked, "").Tooltip("全选当前结果")
-			ui.Text(c, "技能名称").Grow(1).TextColor(t.TextMuted).FontSize(12)
-			for i, label := range []string{"内容版本", "同步状态", "最近同步"} {
-				ui.Text(c, label).Width(v4ColumnWidths[i]).TextColor(t.TextMuted).FontSize(12)
-			}
-			ui.Box(c).Width(32)
-		})
-		if checked != wasChecked && !a.busy {
-			for _, skill := range visible {
-				a.selectionDraft[skill.ID] = checked
-			}
-		}
-		DividerThemed(c, t)
-		if len(visible) == 0 {
-			title := "没有匹配的技能"
-			if len(a.skills) == 0 {
-				title = "源文件夹为空"
-			}
-			EmptyState(c, t, title, "")
-		}
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Children(func() {
-				for index, skill := range visible {
-					a.renderV4Skill(c, skill, index, slices.Contains(saved, skill.ID))
-				}
-			})
-		})
-	})
+	if a.libraryView == 1 {
+		a.renderLibraryListView(c, visible, saved)
+	} else {
+		a.renderLibraryCardView(c, visible, saved)
+	}
 	ui.Row(c).FillWidth().Height(58).AlignItems(ui.Center).Gap(12).Children(func() {
-		MutedText(c, t, fmt.Sprintf("已勾选  %d / %d 项", total, len(a.skills)))
+		MutedText(c, t, fmt.Sprintf("共 %d 项技能", len(a.skills)))
 		if ShadButtonSm(c, t, fmt.Sprintf("同步到 %d 个目录 ›", len(profile.EligibleTargetIDs)), "ghost").Clicked() {
 			a.tab = 3
 		}
 		ui.Spacer(c).Grow(1)
-		if changed && ShadButtonSm(c, t, "撤销选择", "ghost").Clicked() {
-			a.selectionDraft = nil
-		}
-		label := "同步所选"
-		if changed {
-			label = "保存并同步"
-			if len(profile.EligibleTargetIDs) == 0 {
-				label = "保存选择"
+		if ShadButtonIcon(c, t, iconSync, "一键同步技能", "sync").Clicked() && !a.busy && len(a.skills) > 0 {
+			ids := make([]string, 0, len(a.skills))
+			for _, skill := range a.skills {
+				ids = append(ids, skill.ID)
 			}
-		}
-		if ShadButtonIcon(c, t, iconSync, label, "sync").Clicked() && !a.busy {
-			if changed {
-				ids := make([]string, 0, total)
-				for _, skill := range a.skills {
-					if a.selectionDraft[skill.ID] {
-						ids = append(ids, skill.ID)
-					}
+			a.startJobLocked("一键同步技能", func() ([]skills.Result, error) {
+				a.svc.Check(nil, nil)
+				results, err := a.svc.SetSyncSelection(ids)
+				if err != nil {
+					return results, err
 				}
-				a.startJobLocked(label, func() ([]skills.Result, error) { return a.svc.SetSyncSelection(ids) }, nil)
-			} else if total > 0 {
-				a.syncAllLocked()
-			}
+				syncRes := syncResults(a.svc.SyncSelection(skills.SyncOptions{}))
+				return append(results, syncRes...), nil
+			}, func() { a.checks = a.svc.Check(nil, nil) })
 		}
 	})
 }
 
-var v4ColumnWidths = []float32{98, 115, 109}
+var v4ColumnWidths = []float32{104, 120}
 
-func (a *App) renderV4Skill(c *ui.Context, skill skills.Skill, index int, saved bool) {
+func (a *App) renderLibraryViewToggle(c *ui.Context) {
 	t := a.theme
-	checked := a.selectionDraft[skill.ID]
+	options := []struct {
+		mode  int
+		icon  *ui.SVG
+		label string
+	}{
+		{0, iconGrid, "卡片"},
+		{1, iconList, "列表"},
+	}
+	ui.Row(c).
+		Background(t.Muted).
+		Radius(RadiusM).
+		Padding(3).
+		Gap(2).
+		AlignItems(ui.Center).
+		Children(func() {
+			for _, opt := range options {
+				active := a.libraryView == opt.mode
+				btn := ui.ButtonBase(c).
+					Cursor(ui.CursorPointer).
+					Height(30).
+					PaddingX(10).
+					Gap(6).
+					Radius(RadiusS).
+					AlignItems(ui.Center)
+				fg := t.TextMuted
+				if active {
+					btn = btn.Background(t.Card).Shadow(0, 1, 2, 0, t.ShadowColor)
+					fg = t.Text
+				} else if btn.Hovered() {
+					btn = btn.Background(t.SurfaceHover)
+					fg = t.Text
+				}
+				buttonMotion(btn).Children(func() {
+					ui.Icon(c, opt.icon).Size(13, 13).TextColor(fg)
+					ui.Text(c, opt.label).FontSize(FontSizeS).FontWeight(500).TextColor(fg)
+				})
+				if btn.Clicked() {
+					a.libraryView = opt.mode
+				}
+			}
+		})
+}
+
+func (a *App) skillSyncBadgeLocked(skill skills.Skill, saved bool) (string, string) {
 	state, _ := a.skillStateLocked(skill)
-	variant := stateColor(state)
-	if !saved {
-		state, variant = "未勾选", "default"
+	if saved && state == "已同步" {
+		return "已同步", "success"
 	}
-	if checked != saved {
-		state, variant = "待移除", "warning"
-		if checked {
-			state = "待加入"
-		}
+	return "未同步", "warning"
+}
+
+func (a *App) skillLastSyncedLocked(skill skills.Skill) string {
+	if version, ok := a.svc.Version(skill.ID); ok && !version.SyncedAt.IsZero() {
+		return version.SyncedAt.Local().Format("01-02 15:04")
 	}
-	revision, last := "—", "—"
-	if version, ok := a.svc.Version(skill.ID); ok {
-		revision = fmt.Sprintf("r%d", version.Revision)
-		if !version.SyncedAt.IsZero() {
-			last = version.SyncedAt.Local().Format("01-02 15:04")
-		}
+	return "—"
+}
+
+func (a *App) renderLibraryEmpty(c *ui.Context) {
+	title := "没有匹配的技能"
+	if len(a.skills) == 0 {
+		title = "源文件夹为空"
 	}
-	ui.Row(c).FillWidth().Height(69).PaddingX(18).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Checkbox(c, &checked, "").Tooltip("选择 " + skill.Name)
-		if !a.busy {
-			a.selectionDraft[skill.ID] = checked
+	EmptyState(c, a.theme, title, "")
+}
+
+func (a *App) renderLibraryListView(c *ui.Context, visible []skills.Skill, saved []string) {
+	t := a.theme
+	ui.Column(c).Grow(1).FillWidth().Children(func() {
+		ui.Row(c).FillWidth().Height(40).PaddingX(12).Gap(16).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "技能名称").Grow(1).MinWidth(0).TextColor(t.TextMuted).FontSize(12).FontWeight(500)
+			for i, label := range []string{"同步状态", "最近同步"} {
+				ui.Text(c, label).Width(v4ColumnWidths[i]).Shrink(0).TextColor(t.TextMuted).FontSize(12).FontWeight(500)
+			}
+			ui.Box(c).Width(32).Shrink(0)
+		})
+		DividerThemed(c, t)
+		if len(visible) == 0 {
+			a.renderLibraryEmpty(c)
+			return
 		}
-		row := ui.ButtonBase(c).Grow(1).Gap(12).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-		row.Children(func() {
-			palette := []ui.Color{ui.RGB(232, 239, 255), ui.RGB(239, 234, 255), ui.RGB(255, 237, 228), ui.RGB(225, 245, 240)}
-			ui.Row(c).Size(39, 39).Radius(11).Background(palette[index%len(palette)]).Center().Children(func() {
-				ui.Icon(c, iconLayers).Size(21, 21).TextColor(t.Accent)
-			})
-			ui.Column(c).Grow(1).Gap(3).Children(func() {
-				ui.Text(c, skill.Name).FontSize(15).FontWeight(600).TextColor(t.Text).Ellipsis(skill.Name)
-				MutedText(c, t, skill.Description).Ellipsis(skill.Description)
+		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Children(func() {
+				for _, skill := range visible {
+					a.renderV4Skill(c, skill, slices.Contains(saved, skill.ID))
+				}
 			})
 		})
-		ui.Row(c).Width(v4ColumnWidths[0]).Children(func() { StatusBadge(c, t, revision, "default") })
-		ui.Row(c).Width(v4ColumnWidths[1]).Children(func() { StatusBadge(c, t, state, variant) })
-		MutedText(c, t, last).Width(v4ColumnWidths[2])
-		more := ShadButtonSm(c, t, "⋯", "ghost")
-		if more.Clicked() {
-			a.selectSkillLocked(skill.ID)
-			a.skillActionsOpen = true
-		}
-		if row.Clicked() {
+	})
+}
+
+func (a *App) renderV4Skill(c *ui.Context, skill skills.Skill, saved bool) {
+	t := a.theme
+	state, variant := a.skillSyncBadgeLocked(skill, saved)
+	last := a.skillLastSyncedLocked(skill)
+
+	rowContainer := ui.Row(c).FillWidth().PaddingX(12).PaddingY(14).Gap(16).AlignItems(ui.Center)
+	if rowContainer.Hovered() {
+		rowContainer.Background(t.SurfaceHover)
+	}
+	rowContainer.Children(func() {
+		row := ui.ButtonBase(c).
+			Grow(1).
+			MinWidth(0).
+			Shrink(1).
+			Justify(ui.Start).
+			AlignItems(ui.Start).
+			Cursor(ui.CursorPointer)
+		row.Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+				ui.Text(c, skill.Name).
+					FontSize(14).
+					FontWeight(600).
+					TextColor(t.Text).
+					MaxLines(1)
+				if skill.Description != "" {
+					MutedText(c, t, skill.Description).
+						MaxLines(2).
+						LineHeight(1.45)
+				}
+			})
+		})
+		ui.Row(c).Width(v4ColumnWidths[0]).Shrink(0).AlignItems(ui.Center).Children(func() {
+			StatusBadge(c, t, state, variant)
+		})
+		MutedText(c, t, last).Width(v4ColumnWidths[1]).Shrink(0)
+		ui.Row(c).Width(32).Shrink(0).Center().Children(func() {
+			more := ShadButtonSm(c, t, "⋯", "ghost")
+			if !a.detailOpen && more.Clicked() {
+				a.selectSkillLocked(skill.ID)
+				a.detailTab = 0
+				a.detailOpen = true
+			}
+		})
+		if !a.detailOpen && row.Clicked() {
 			a.selectSkillLocked(skill.ID)
 			a.detailTab = 0
 			a.detailOpen = true
 		}
 	})
 	DividerThemed(c, t)
+}
+
+func (a *App) renderLibraryCardView(c *ui.Context, visible []skills.Skill, saved []string) {
+	ui.Column(c).Grow(1).FillWidth().Children(func() {
+		if len(visible) == 0 {
+			a.renderLibraryEmpty(c)
+			return
+		}
+		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Gap(14).PaddingBottom(8).Children(func() {
+				for i := 0; i < len(visible); i += 2 {
+					ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Stretch).Children(func() {
+						a.renderV4SkillCard(c, visible[i], slices.Contains(saved, visible[i].ID))
+						if i+1 < len(visible) {
+							a.renderV4SkillCard(c, visible[i+1], slices.Contains(saved, visible[i+1].ID))
+						} else {
+							ui.Box(c).Grow(1).MinWidth(0)
+						}
+					})
+				}
+			})
+		})
+	})
+}
+
+func (a *App) renderV4SkillCard(c *ui.Context, skill skills.Skill, saved bool) {
+	t := a.theme
+	state, variant := a.skillSyncBadgeLocked(skill, saved)
+	last := a.skillLastSyncedLocked(skill)
+
+	card := ui.Column(c).
+		Grow(1).
+		MinWidth(0).
+		Shrink(1).
+		Background(t.Card).
+		Border(1, t.Border).
+		Radius(RadiusL).
+		Padding(18).
+		Gap(12).
+		Shadow(0, 1, 2, 0, t.ShadowColor)
+	if card.Hovered() {
+		card.Background(t.Card2)
+	}
+
+	openDetail := false
+	card.Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			titleBtn := ui.ButtonBase(c).
+				Grow(1).
+				MinWidth(0).
+				Shrink(1).
+				Justify(ui.Start).
+				AlignItems(ui.Center).
+				Cursor(ui.CursorPointer)
+			titleBtn.Children(func() {
+				ui.Text(c, skill.Name).
+					FontSize(15).
+					FontWeight(600).
+					TextColor(t.Text).
+					MaxLines(1)
+			})
+			if titleBtn.Clicked() {
+				openDetail = true
+			}
+			ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+				StatusBadge(c, t, state, variant)
+			})
+			more := ShadButtonSm(c, t, "⋯", "ghost")
+			more.Shrink(0)
+			if more.Clicked() {
+				openDetail = true
+			}
+		})
+
+		bodyBtn := ui.ButtonBase(c).
+			FillWidth().
+			Grow(1).
+			Justify(ui.Start).
+			AlignItems(ui.Start).
+			Cursor(ui.CursorPointer)
+		bodyBtn.Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				if skill.Description != "" {
+					MutedText(c, t, skill.Description).
+						MaxLines(3).
+						LineHeight(1.5)
+				} else {
+					SubtleText(c, t, "暂无描述")
+				}
+			})
+		})
+		if bodyBtn.Clicked() {
+			openDetail = true
+		}
+
+		DividerThemed(c, t)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			SubtleText(c, t, "最近同步")
+			ui.Spacer(c).Grow(1)
+			SubtleText(c, t, last)
+		})
+	})
+
+	if openDetail && !a.detailOpen {
+		a.selectSkillLocked(skill.ID)
+		a.detailTab = 0
+		a.detailOpen = true
+	}
+}
+
+func (a *App) markdownOptionsLocked(skillDir string) *markdown.Options {
+	t := a.theme
+	if !a.mdInit {
+		a.mdOpts.Extensions = parser.Default | parser.ExtFrontmatter
+		a.mdOpts.WrapCode = true
+		a.mdInit = true
+	}
+	a.mdOpts.Theme = &markdown.Theme{
+		FontSize:            14,
+		LineHeight:          1.65,
+		CodeLineHeight:      1.45,
+		Text:                t.Text,
+		Muted:               t.TextMuted,
+		Strong:              t.Text,
+		StrongWeight:        600,
+		Link:                t.Accent,
+		Code:                t.Accent,
+		CodeBackground:      t.Muted,
+		CodeBlockBackground: t.Card2,
+		CodeBlockBorder:     t.Border,
+		CodeBlockRadius:     RadiusM,
+		QuoteBar:            t.AccentBorder,
+		QuoteText:           t.TextMuted,
+		Rule:                t.Line,
+		TableBorder:         t.Border,
+		TableHeader:         t.Card2,
+		Checkbox:            t.Accent,
+	}
+	if skillDir != "" && a.mdSkillDir != skillDir {
+		a.mdOpts.LoadImage = markdown.FileImages(skillDir)
+		a.mdSkillDir = skillDir
+	}
+	return &a.mdOpts
+}
+
+func markdownSource(path, text string) string {
+	lower := strings.ToLower(strings.TrimSpace(path))
+	if lower == "" || strings.HasSuffix(lower, ".md") || strings.HasSuffix(lower, ".markdown") {
+		return text
+	}
+	lang := strings.TrimPrefix(strings.ToLower(filepath.Ext(lower)), ".")
+	fence := "```"
+	for strings.Contains(text, fence) {
+		fence += "`"
+	}
+	return fence + lang + "\n" + text + "\n" + fence
 }
 
 func (a *App) renderWorkbenchDetail(c *ui.Context) {
@@ -253,103 +449,207 @@ func (a *App) renderWorkbenchDetail(c *ui.Context) {
 		EmptyState(c, t, "暂无 Skill", "")
 		return
 	}
-	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Size(39, 39).Radius(11).Center().Background(t.AccentSoft).Children(func() { ui.Icon(c, iconLayers).Size(22, 22).TextColor(t.Accent) })
-		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			ui.Text(c, skill.Name).FontWeight(650).FontSize(19).TextColor(t.Text)
-			MutedText(c, t, skill.Description)
-		})
-		state, _ := a.skillStateLocked(skill)
-		if !slices.Contains(a.svc.Profile().SelectedSkillIDs, skill.ID) {
-			state = "未勾选"
-		}
-		StatusBadge(c, t, state, stateColor(state))
-	})
-	ui.Column(c).FillWidth().Padding(14).Gap(5).Radius(9).Background(t.Sidebar).Children(func() {
-		MutedText(c, t, "相对路径　"+skill.Name+"/"+skills.SkillFileName)
-		if v, ok := a.svc.Version(skill.ID); ok {
-			MutedText(c, t, fmt.Sprintf("内容版本　r%d     ·     最近同步　%s", v.Revision, timeText(v.SyncedAt)))
-			MutedText(c, t, "MD5　　　"+v.MD5)
-		} else {
-			MutedText(c, t, "内容版本　尚未记录")
-		}
-	})
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		SectionHeader(c, t, a.detailPath).Grow(1)
-		if ShadButtonSm(c, t, "编辑", "ghost").Clicked() {
-			a.beginEditFileLocked(skill.ID, a.detailPath)
-		}
-	})
-	ui.Column(c).FillWidth().Padding(15).Radius(9).Background(t.Sidebar).Children(func() { MutedText(c, t, a.detailText) })
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		SectionHeader(c, t, fmt.Sprintf("附属文件 · %d", max(0, len(a.files)-1))).Grow(1)
-		if ShadButtonSm(c, t, "导入文件", "outline").Clicked() {
-			go a.pickAttachment(skill.ID)
-		}
-	})
+
+	attachments := 0
 	for _, file := range a.files {
-		if file.Path == skills.SkillFileName {
-			continue
+		if file.Path != skills.SkillFileName {
+			attachments++
 		}
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, file.Path).Grow(1).TextColor(t.Text).Ellipsis(file.Path)
-			MutedText(c, t, sizeText(file.Size))
-			if !file.Binary && ShadButtonSm(c, t, "查看", "ghost").Clicked() {
-				text, digest, err := a.svc.ReadSkillText(skill.ID, file.Path)
-				if err == nil {
-					a.detailPath, a.detailText, a.detailMD5 = file.Path, text, digest
-				} else {
-					a.formMessage = err.Error()
+	}
+	installs := a.installationsForLocked(skill.ID)
+
+	tabs := []struct {
+		id    int
+		label string
+	}{
+		{0, "内容"},
+		{1, fmt.Sprintf("附属文件 · %d", attachments)},
+		{2, fmt.Sprintf("同步目录 · %d", len(installs))},
+	}
+
+	ui.Row(c).FillWidth().PaddingX(24).Height(44).Gap(6).AlignItems(ui.Center).Background(t.Card2).Children(func() {
+		for _, tab := range tabs {
+			active := a.detailTab == tab.id
+			btn := ui.ButtonBase(c).
+				Cursor(ui.CursorPointer).
+				Height(30).
+				PaddingX(12).
+				Radius(RadiusM).
+				AlignItems(ui.Center)
+			fg := t.TextMuted
+			if active {
+				btn = btn.Background(t.Card).Border(1, t.Border).Shadow(0, 1, 2, 0, t.ShadowColor)
+				fg = t.Text
+			} else if btn.Hovered() {
+				btn = btn.Background(t.SurfaceHover)
+				fg = t.Text
+			}
+			btn.Children(func() {
+				ui.Text(c, tab.label).FontSize(FontSizeS).FontWeight(500).TextColor(fg)
+			})
+			if btn.Clicked() {
+				a.detailTab = tab.id
+			}
+		}
+		ui.Spacer(c).Grow(1)
+		SubtleText(c, t, "最近同步 "+a.skillLastSyncedLocked(skill))
+	})
+	DividerThemed(c, t)
+
+	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+		ui.Column(c).FillWidth().Padding(24).Gap(16).Children(func() {
+			switch a.detailTab {
+			case 1:
+				a.renderDetailFiles(c, skill)
+			case 2:
+				a.renderDetailSyncTargets(c, skill)
+			default:
+				a.renderDetailMarkdown(c, skill)
+			}
+		})
+	})
+}
+
+func (a *App) renderDetailMarkdown(c *ui.Context, skill skills.Skill) {
+	t := a.theme
+	if len(a.files) > 1 {
+		ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+			for _, file := range a.files {
+				if file.Binary {
+					continue
+				}
+				active := file.Path == a.detailPath
+				style := "ghost"
+				if active {
+					style = "secondary"
+				}
+				if ShadButtonSm(c, t, file.Path, style).Clicked() && !active {
+					text, digest, err := a.svc.ReadSkillText(skill.ID, file.Path)
+					if err == nil {
+						a.detailPath, a.detailText, a.detailMD5 = file.Path, text, digest
+					} else {
+						a.pushNoticeLocked(NoticeError, "读取文件失败", err.Error(), nil)
+					}
 				}
 			}
-			if ShadButtonSm(c, t, "删除", "danger").Clicked() && !a.busy {
-				a.startTaskLocked("删除附件", func() error { return a.svc.RemoveAttachment(skill.ID, file.Path) }, nil)
-			}
+		})
+	} else {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			SubtleText(c, t, skill.Name+"/"+valueOr(a.detailPath, skills.SkillFileName))
 		})
 	}
-	DividerThemed(c, t)
-	if a.detailTab != 1 {
-		SectionHeader(c, t, "目录同步结果")
-		profile := a.svc.Profile()
-		for _, record := range a.installationsForLocked(skill.ID) {
-			ui.Row(c).FillWidth().Gap(SpacingS).AlignItems(ui.Center).Children(func() {
-				MutedText(c, t, record.Agent)
-				SubtleText(c, t, record.LinkPath).Grow(1).Ellipsis(record.LinkPath)
-				StatusBadge(c, t, installStateText(record.State), installStateColor(record.State))
+
+	if strings.TrimSpace(a.detailText) == "" {
+		EmptyState(c, t, "文件内容为空", "")
+		return
+	}
+
+	skillDir := a.svc.SkillDir(skill)
+	src := markdownSource(a.detailPath, a.detailText)
+	ui.Column(c).FillWidth().Children(func() {
+		markdown.View(c, src, a.markdownOptionsLocked(skillDir)).FillWidth()
+	})
+}
+
+func (a *App) renderDetailFiles(c *ui.Context, skill skills.Skill) {
+	t := a.theme
+	var attachments []skills.FileEntry
+	for _, file := range a.files {
+		if file.Path != skills.SkillFileName {
+			attachments = append(attachments, file)
+		}
+	}
+	if len(attachments) == 0 {
+		EmptyState(c, t, "暂无附属文件", "点击顶部「导入文件」可为该 Skill 添加附属脚本或参考文档。")
+		return
+	}
+	ui.Column(c).FillWidth().Children(func() {
+		for _, file := range attachments {
+			row := ui.Row(c).FillWidth().PaddingX(10).PaddingY(12).Gap(10).AlignItems(ui.Center)
+			if row.Hovered() {
+				row.Background(t.SurfaceHover)
+			}
+			row.Children(func() {
+				ui.Icon(c, iconFile).Size(15, 15).TextColor(t.TextMuted).Shrink(0)
+				ui.Text(c, file.Path).Grow(1).MinWidth(0).TextColor(t.Text).FontSize(FontSizeS).MaxLines(1)
+				MutedText(c, t, sizeText(file.Size)).Shrink(0)
+				if !file.Binary && ShadButtonSm(c, t, "预览", "outline").Clicked() {
+					text, digest, err := a.svc.ReadSkillText(skill.ID, file.Path)
+					if err == nil {
+						a.detailPath, a.detailText, a.detailMD5 = file.Path, text, digest
+						a.detailTab = 0
+					} else {
+						a.pushNoticeLocked(NoticeError, "读取文件失败", err.Error(), nil)
+					}
+				}
+				if ShadButtonSm(c, t, "删除", "danger").Clicked() && !a.busy {
+					a.startTaskLocked("删除附件", func() error { return a.svc.RemoveAttachment(skill.ID, file.Path) }, nil)
+				}
+			})
+			DividerThemed(c, t)
+		}
+	})
+}
+
+func (a *App) renderDetailSyncTargets(c *ui.Context, skill skills.Skill) {
+	t := a.theme
+	profile := a.svc.Profile()
+	installs := a.installationsForLocked(skill.ID)
+	var pendingTargets []skills.Target
+	if slices.Contains(profile.SelectedSkillIDs, skill.ID) {
+		for _, target := range a.targets {
+			if !slices.Contains(profile.EligibleTargetIDs, target.ID) || slices.ContainsFunc(installs, func(record skills.Installation) bool { return record.TargetID == target.ID }) {
+				continue
+			}
+			pendingTargets = append(pendingTargets, target)
+		}
+	}
+	if len(installs) == 0 && len(pendingTargets) == 0 {
+		EmptyState(c, t, "尚未关联同步目录", "点击技能库底部的「一键同步技能」将同步至已授权目录。")
+		return
+	}
+	ui.Column(c).FillWidth().Children(func() {
+		for _, record := range installs {
+			ui.Row(c).FillWidth().PaddingX(10).PaddingY(12).Gap(10).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+					ui.Text(c, record.Agent).FontSize(FontSizeS).FontWeight(600).TextColor(t.Text)
+					SubtleText(c, t, record.LinkPath).MaxLines(1)
+				})
+				ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+					StatusBadge(c, t, installStateText(record.State), installStateColor(record.State))
+				})
 				if record.State != skills.InstallHealthy && slices.Contains(profile.SelectedSkillIDs, skill.ID) &&
-					slices.Contains(profile.EligibleTargetIDs, record.TargetID) && ShadButtonSm(c, t, "重试", "ghost").Clicked() {
+					slices.Contains(profile.EligibleTargetIDs, record.TargetID) && ShadButtonSm(c, t, "重试", "outline").Clicked() {
 					a.startJobLocked("重试同步", func() ([]skills.Result, error) {
 						return syncResults(a.svc.SyncSelection(skills.SyncOptions{SkillIDs: []string{skill.ID}, TargetIDs: []string{record.TargetID}})), nil
 					}, nil)
 				}
 			})
+			DividerThemed(c, t)
 		}
-		if slices.Contains(profile.SelectedSkillIDs, skill.ID) {
-			for _, target := range a.targets {
-				if !slices.Contains(profile.EligibleTargetIDs, target.ID) || slices.ContainsFunc(a.installationsForLocked(skill.ID), func(record skills.Installation) bool { return record.TargetID == target.ID }) {
-					continue
-				}
-				ui.Row(c).FillWidth().Gap(SpacingS).AlignItems(ui.Center).Children(func() {
-					MutedText(c, t, target.Agent)
-					path := target.LinkPath(skill.Name)
-					SubtleText(c, t, path).Grow(1).Ellipsis(path)
-					status := "待同步"
-					for _, result := range append(slices.Clone(profile.LastSourceResults), a.results...) {
-						if result.SkillID == skill.ID && result.TargetID == target.ID && !result.Status.Success() {
-							status = statusText(result.Status) + " · " + result.Message
-						}
-					}
-					MutedText(c, t, status)
-					if ShadButtonSm(c, t, "重试", "ghost").Clicked() {
-						a.startJobLocked("重试同步", func() ([]skills.Result, error) {
-							return syncResults(a.svc.SyncSelection(skills.SyncOptions{SkillIDs: []string{skill.ID}, TargetIDs: []string{target.ID}})), nil
-						}, nil)
-					}
+		for _, target := range pendingTargets {
+			ui.Row(c).FillWidth().PaddingX(10).PaddingY(12).Gap(10).AlignItems(ui.Center).Children(func() {
+				path := target.LinkPath(skill.Name)
+				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+					ui.Text(c, target.Agent).FontSize(FontSizeS).FontWeight(600).TextColor(t.Text)
+					SubtleText(c, t, path).MaxLines(1)
 				})
-			}
+				status := "未同步"
+				for _, result := range append(slices.Clone(profile.LastSourceResults), a.results...) {
+					if result.SkillID == skill.ID && result.TargetID == target.ID && !result.Status.Success() {
+						status = statusText(result.Status) + " · " + result.Message
+					}
+				}
+				MutedText(c, t, status).Shrink(0)
+				if ShadButtonSm(c, t, "重试", "outline").Clicked() {
+					a.startJobLocked("重试同步", func() ([]skills.Result, error) {
+						return syncResults(a.svc.SyncSelection(skills.SyncOptions{SkillIDs: []string{skill.ID}, TargetIDs: []string{target.ID}})), nil
+					}, nil)
+				}
+			})
+			DividerThemed(c, t)
 		}
-
-	}
+	})
 }
 
 func (a *App) renderRuntime(c *ui.Context) {

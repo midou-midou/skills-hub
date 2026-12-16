@@ -9,7 +9,6 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"skills-hub/internal/agentdirs"
 	"skills-hub/internal/platform"
@@ -33,9 +33,18 @@ type App struct {
 	selectionDraft        map[string]bool
 	hideWindow            func()
 	directoryForm         bool
+	addDirRoot            string
+	addDirDiscovered      []agentdirs.DiscoveredDir
+	addDirSelected        map[string]bool
+	addDirDirect          bool
 	remoteIntervalSource  string
 	remoteIntervalInput   string
 	remoteIntervalFocused bool
+	localIntervalSource   string
+	localIntervalInput    string
+	vcsStatusSource       string
+	vcsStatusOutput       string
+	vcsStatusChecked      bool
 	replaceDirectoryID    string
 	replaceDirectoryPath  string
 	mu                    sync.Mutex
@@ -66,6 +75,7 @@ type App struct {
 	agentFilter string
 	scopeFilter int
 	stateFilter string
+	libraryView int
 
 	detailTab  int
 	detailOpen bool
@@ -74,6 +84,9 @@ type App struct {
 	detailText string
 	detailMD5  string
 	detailPath string
+	mdOpts     markdown.Options
+	mdInit     bool
+	mdSkillDir string
 
 	repoSourceInput string
 	projectName     string
@@ -89,6 +102,7 @@ type App struct {
 	installMessage  string
 
 	editMode     int
+	editPreview  bool
 	editName     string
 	editDesc     string
 	editBody     string
@@ -110,7 +124,11 @@ type App struct {
 	pendingCount    int
 	maintenanceOpen bool
 
-	formMessage string
+	formMessage     string
+	notices         []Notice
+	nextNoticeID    uint64
+	expandedNotice  uint64
+	dismissedRemote time.Time
 }
 
 // Run starts the native window.
@@ -262,6 +280,10 @@ func (a *App) view(c *ui.Context) {
 		a.started = true
 		a.reloadLocked()
 		a.autoDiscoverIfEmptyLocked(agentdirs.CurrentEnv())
+		if a.svc != nil && a.svc.HasStore() {
+			_ = a.svc.SyncDefaultEligibility()
+			a.reloadLocked()
+		}
 		a.themePreset = FindPreset(a.config.ThemePreset).ID
 		a.darkMode = a.config.ThemeDark
 		a.theme = BuildTheme(a.themePreset, a.darkMode)
@@ -332,7 +354,7 @@ func (a *App) applyThemeLocked(presetID string, dark bool) {
 // startJobLocked runs one operation off the UI thread. The caller holds mu.
 func (a *App) startJobLocked(title string, fn func() ([]skills.Result, error), after func()) {
 	if a.busy {
-		a.formMessage = "已有操作正在执行"
+		a.pushNoticeLocked(NoticeWarning, "已有操作正在执行", "请等待当前任务完成后再试", nil)
 		return
 	}
 	a.busy = true
@@ -354,6 +376,7 @@ func (a *App) startJobLocked(title string, fn func() ([]skills.Result, error), a
 			a.results = results
 			a.status = title + "完成：" + summarize(results)
 		}
+		a.pushJobNoticeLocked(title, results, err)
 		a.mu.Unlock()
 		a.invalidate()
 	}()
@@ -451,38 +474,17 @@ func (a *App) render(c *ui.Context) {
 	ui.Column(c).Fill().Background(t.Background).Children(func() {
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
 			a.renderSidebar(c)
-			ui.Box(c).Width(1).FillHeight().Background(t.Border)
 			ui.Column(c).Grow(1).FillHeight().Background(t.Background).Children(func() {
-				a.renderTopbar(c)
-				DividerThemed(c, t)
-				ui.Column(c).Grow(1).FillWidth().PaddingX(37).PaddingY(26).Gap(17).Children(func() {
-					if a.openErr != nil {
-						ShadAlert(c, t, "配置读取失败", a.openErr.Error(), "danger")
-					}
-					if a.svc != nil {
-						if err := a.svc.StoreError(); err != nil {
-							ShadAlert(c, t, "仓库源不可用", err.Error(), "danger")
-						}
-					}
-					if a.formMessage != "" {
-						ShadAlert(c, t, "", a.formMessage, "warning")
-					}
-
+				ui.Column(c).Key(a.tab).Transition(pageTransition).Grow(1).FillWidth().PaddingX(37).PaddingY(26).Gap(17).Children(func() {
 					switch a.tab {
 					case 0:
 						a.renderLibrary(c)
 					case 3:
 						a.renderV4Directories(c)
-					case 4:
-						a.renderRuntime(c)
 					case 5:
 						a.renderV4Repo(c)
 					default:
 						a.renderLibrary(c)
-					}
-
-					if strings.Contains(a.status, "失败：") && !a.busy {
-						MutedText(c, t, a.status).Ellipsis(a.status)
 					}
 				})
 			})
@@ -490,37 +492,31 @@ func (a *App) render(c *ui.Context) {
 	})
 	a.renderV4Detail(c)
 	a.renderV4SkillActions(c)
-	if len(a.results) > 0 && !a.busy {
-		open := true
-		ShadDialog(c, t, &open, 510, func() { a.renderResultsDrawer(c) })
-		if !open {
-			a.results = nil
-		}
-	}
 	a.renderModals(c)
+	a.renderBottomNotices(c)
 }
 
 func (a *App) renderTopbar(c *ui.Context) {
 	t := a.theme
+	var remoteLabel string
+	if a.svc != nil {
+		p := a.svc.Profile()
+		if p.RemoteStatus.State == skills.RemoteUpdatesAvailable {
+			remoteLabel = "↓  远端有更新"
+		} else if p.RemoteStatus.State == skills.RemoteError {
+			remoteLabel = "远端检查失败"
+		}
+	}
+	if !a.busy && remoteLabel == "" {
+		return
+	}
 	ui.Row(c).
-		FillWidth().
-		Height(68).
-		PaddingX(37).
+		Absolute().
+		Top(18).
+		Right(37).
 		Gap(SpacingS).
 		AlignItems(ui.Center).
-		Background(t.Surface).
 		Children(func() {
-			if a.svc != nil {
-				profile := a.svc.Profile()
-				if !a.busy && ShadButtonSm(c, t, "⌑  "+valueOr(a.config.RepoSource, "选择源文件夹")+"  ⌄", "ghost").Clicked() {
-					a.pickSource()
-				}
-				if profile.RepoType != "" {
-					StatusBadge(c, t, v4RepoType(string(profile.RepoType)), "default")
-				}
-
-			}
-			ui.Spacer(c).Grow(1)
 			if a.busy {
 				ui.Row(c).
 					Background(t.AccentSoft).
@@ -535,22 +531,11 @@ func (a *App) renderTopbar(c *ui.Context) {
 						ui.Text(c, a.progress.Text()).FontSize(FontSizeXS).FontWeight(500).TextColor(t.Accent)
 					})
 			}
-			if a.svc != nil {
-				p := a.svc.Profile()
-				if p.RemoteStatus.State == skills.RemoteUpdatesAvailable || p.RemoteStatus.State == skills.RemoteError {
-					label := "↓  远端有更新"
-					if p.RemoteStatus.State == skills.RemoteError {
-						label = "远端检查失败"
-					}
-					if ShadButtonSm(c, t, label, "outline").Clicked() {
-						a.tab = 5
-					}
+			if remoteLabel != "" {
+				if ShadButtonSm(c, t, remoteLabel, "outline").Clicked() {
+					a.tab = 5
 				}
 			}
-			if ShadButtonSm(c, t, "×", "ghost").Clicked() && a.hideWindow != nil {
-				go a.hideWindow()
-			}
-
 		})
 }
 
@@ -648,7 +633,7 @@ func (a *App) renderSidebar(c *ui.Context) {
 				ui.Text(c, "Skills Hub").FontSize(21).FontWeight(700).TextColor(t.Text)
 			})
 			ui.Row(c).Height(48).PaddingX(15).AlignItems(ui.End).Children(func() { SubtleText(c, t, "工作区") })
-			for _, item := range []navItem{{0, iconLibrary}, {3, iconFolder}, {4, iconSync}} {
+			for _, item := range []navItem{{0, iconLibrary}, {3, iconFolder}} {
 				a.renderNavItem(c, item)
 			}
 			ui.Row(c).Height(42).PaddingX(15).AlignItems(ui.End).Children(func() { SubtleText(c, t, "配置") })
@@ -657,17 +642,17 @@ func (a *App) renderSidebar(c *ui.Context) {
 			ui.Image(c, v4Processor).Width(209).Height(176)
 			DividerThemed(c, t)
 			ui.Row(c).Height(76).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(8, 8).Radius(4).Background(t.Success)
+				statusLight(c, t, a.busy)
 				ui.Column(c).Grow(1).Gap(3).Children(func() {
 					ui.Text(c, "后台运行中").FontWeight(600).TextColor(t.Text)
 					label := "本地定时同步已暂停"
 					if a.svc != nil && len(a.svc.Profile().EligibleTargetIDs) > 0 {
-						label = "每 15 分钟同步一次"
+						label = fmt.Sprintf("每 %d 分钟同步一次", a.svc.LocalSyncIntervalMinutes())
 					}
 					SubtleText(c, t, label)
 				})
 				if ShadButtonSm(c, t, "⋯", "ghost").Clicked() {
-					a.tab = 4
+					a.tab = 5
 				}
 			})
 
@@ -703,26 +688,11 @@ func (a *App) renderNavItem(c *ui.Context, item navItem) {
 		iconColor = t.Text
 	}
 
-	btn = btn.Background(bg)
+	btn = buttonMotion(btn).Background(bg)
 
 	btn.Children(func() {
 		ui.Icon(c, item.icon).Size(15, 15).TextColor(iconColor)
 		ui.Text(c, tabTitle(item.tab)).FontSize(FontSizeM).FontWeight(weight).TextColor(fg).Grow(1)
-		if item.tab == 0 {
-			badgeBg := t.Muted
-			badgeFg := t.TextMuted
-			if active {
-				badgeBg = t.Accent
-				badgeFg = t.AccentFg
-			}
-			ui.Row(c).Background(badgeBg).Radius(RadiusS).PaddingX(6).PaddingY(1).Children(func() {
-				ui.Text(c, fmt.Sprint(len(a.skills))).FontSize(10).FontWeight(600).TextColor(badgeFg)
-			})
-		} else if item.tab == 3 && len(a.targets) > 0 {
-			ui.Row(c).Background(t.Muted).Radius(RadiusS).PaddingX(6).PaddingY(1).Children(func() {
-				ui.Text(c, fmt.Sprint(len(a.targets))).FontSize(10).FontWeight(500).TextColor(t.TextMuted)
-			})
-		}
 	})
 
 	if btn.Clicked() {
@@ -746,7 +716,7 @@ func tabTitle(tab int) string {
 	case 4:
 		return "同步记录"
 	case 5:
-		return "源仓库"
+		return "设置"
 	default:
 		return "技能库"
 	}

@@ -160,6 +160,7 @@ func (a *App) renderSyncRow(c *ui.Context, t Theme, check skills.CheckResult) {
 
 func (a *App) syncAllLocked() {
 	a.startJobLocked("检查并同步", func() ([]skills.Result, error) {
+		a.svc.Check(nil, nil)
 		return syncResults(a.svc.SyncSelection(skills.SyncOptions{})), nil
 	}, func() { a.checks = a.svc.Check(nil, nil) })
 }

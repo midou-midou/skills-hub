@@ -39,6 +39,20 @@ func (s *Service) initRepository(store *Store) {
 	})
 }
 
+// RepoVCSStatus returns the working tree status output for a Git or SVN repository.
+func (s *Service) RepoVCSStatus(ctx context.Context) (vcs.Kind, string, error) {
+	store, err := s.Store()
+	if err != nil {
+		return vcs.Plain, "", err
+	}
+	repo := vcs.Detect(store.Root())
+	if repo.Kind == vcs.Plain {
+		return vcs.Plain, "", nil
+	}
+	out, err := repo.Status(ctx)
+	return repo.Kind, out, err
+}
+
 // CheckRemote performs a read-only check and discards results for a switched source.
 func (s *Service) CheckRemote(ctx context.Context) error {
 	s.remoteMu.Lock()

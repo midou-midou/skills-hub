@@ -9,7 +9,36 @@ import (
 	"skills-hub/internal/platform"
 )
 
-const LocalSyncInterval = 15 * time.Minute
+const (
+	DefaultLocalSyncIntervalMinutes = 15
+	LocalSyncInterval               = DefaultLocalSyncIntervalMinutes * time.Minute
+)
+
+// LocalSyncIntervalMinutes returns the configured local sync interval in minutes.
+func (s *Service) LocalSyncIntervalMinutes() int {
+	p := s.Profile()
+	if p.LocalSyncIntervalMinutes >= 1 {
+		return p.LocalSyncIntervalMinutes
+	}
+	return DefaultLocalSyncIntervalMinutes
+}
+
+// SetLocalSyncInterval persists the periodic local sync check interval in minutes.
+func (s *Service) SetLocalSyncInterval(minutes int) error {
+	if minutes < 1 || minutes > int((1<<63-1)/time.Minute) {
+		return errors.New("本地同步间隔必须是有效的正整数分钟")
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	store, err := s.Store()
+	if err != nil {
+		return err
+	}
+	return store.Update(func(state *State) error {
+		state.Profile.LocalSyncIntervalMinutes = minutes
+		return nil
+	})
+}
 
 // RunBackground watches the active source and runs periodic link reconciliation.
 func (s *Service) RunBackground(ctx context.Context, notify func()) {
@@ -25,13 +54,18 @@ func (s *Service) RunBackground(ctx context.Context, notify func()) {
 	}()
 	sourceChecks := time.NewTicker(2 * time.Second)
 	defer sourceChecks.Stop()
-	syncChecks := time.NewTicker(LocalSyncInterval)
+	currentInterval := time.Duration(s.LocalSyncIntervalMinutes()) * time.Minute
+	syncChecks := time.NewTicker(currentInterval)
 	defer syncChecks.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-sourceChecks.C:
+			if next := time.Duration(s.LocalSyncIntervalMinutes()) * time.Minute; next != currentInterval {
+				currentInterval = next
+				syncChecks.Reset(currentInterval)
+			}
 			if s.runBackgroundCycle(false) && notify != nil {
 				notify()
 			}

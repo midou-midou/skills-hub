@@ -302,6 +302,137 @@ func overlapsRepo(repoSource, targetPath string) bool {
 	return platform.Within(left, right) || platform.Within(right, left)
 }
 
+// DiscoveredDir represents an agent skills directory discovered under a chosen folder.
+type DiscoveredDir struct {
+	Agent      string
+	Path       string
+	Relative   string
+	Exists     bool
+	DirectRoot bool
+}
+
+// FolderLabel derives a clean display/agent name from a directory path without
+// requiring manual user input (e.g. ".codebuddy" -> "codebuddy", "my-app" -> "my-app").
+func FolderLabel(path string) string {
+	base := filepath.Base(filepath.Clean(strings.TrimSpace(path)))
+	trimmed := strings.TrimSpace(strings.TrimPrefix(base, "."))
+	if trimmed != "" && trimmed != string(filepath.Separator) {
+		return trimmed
+	}
+	if base != "" && base != string(filepath.Separator) && base != "." {
+		return base
+	}
+	return "custom"
+}
+
+// IsHomeDir reports whether path refers to one of the user's home directories.
+func IsHomeDir(path string, env Env) bool {
+	resolved, err := platform.Resolve(path)
+	if err != nil {
+		resolved = filepath.Clean(path)
+	}
+	for _, home := range env.homes() {
+		homeResolved := filepath.Clean(home)
+		if r, err := platform.Resolve(home); err == nil {
+			homeResolved = r
+		}
+		if platform.SamePath(resolved, homeResolved) {
+			return true
+		}
+	}
+	return false
+}
+
+// OverlapsRepo reports whether targetPath overlaps with repoSource.
+func OverlapsRepo(repoSource, targetPath string) bool {
+	return overlapsRepo(repoSource, targetPath)
+}
+
+// DiscoverInDir scans a chosen directory for known and dot-folder agent skills
+// directories. If no agent subdirectories exist under root, it returns an empty
+// slice so callers can fall back to using root itself.
+func DiscoverInDir(root string) []DiscoveredDir {
+	cleaned, err := platform.CleanAbsolute(root)
+	if err != nil {
+		return nil
+	}
+	info, err := os.Stat(cleaned)
+	if err != nil || !info.IsDir() {
+		return nil
+	}
+	resolvedRoot := cleaned
+	if r, err := platform.Resolve(cleaned); err == nil {
+		resolvedRoot = r
+	}
+
+	var found []DiscoveredDir
+	seen := map[string]bool{}
+	add := func(agent, fullPath, rel string, exists bool) {
+		resolved := filepath.Clean(fullPath)
+		if r, err := platform.Resolve(fullPath); err == nil {
+			resolved = r
+		}
+		key := strings.ToLower(resolved)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		found = append(found, DiscoveredDir{
+			Agent:    agent,
+			Path:     resolved,
+			Relative: rel,
+			Exists:   exists,
+		})
+	}
+
+	// 1. Check built-in agent rules (both existing <subpath> and existing parent agent dot-dir).
+	for _, rule := range Rules() {
+		if rule.ProjectSubpath == "" {
+			continue
+		}
+		skillsPath := filepath.Join(resolvedRoot, rule.ProjectSubpath)
+		if st, err := os.Stat(skillsPath); err == nil && st.IsDir() {
+			add(rule.Agent, skillsPath, filepath.ToSlash(rule.ProjectSubpath), true)
+			continue
+		}
+		parentRel := filepath.Dir(rule.ProjectSubpath)
+		if parentRel != "." && parentRel != "" && !strings.EqualFold(parentRel, ".github") {
+			parentPath := filepath.Join(resolvedRoot, parentRel)
+			if st, err := os.Stat(parentPath); err == nil && st.IsDir() {
+				add(rule.Agent, skillsPath, filepath.ToSlash(rule.ProjectSubpath), false)
+			}
+		}
+	}
+
+	// 2. Scan top-level dot folders for any `.<name>/skills`.
+	if entries, err := os.ReadDir(resolvedRoot); err == nil {
+		for _, entry := range entries {
+			name := entry.Name()
+			if !strings.HasPrefix(name, ".") || len(name) <= 1 {
+				continue
+			}
+			if ignoredDotDirs[strings.ToLower(name)] {
+				continue
+			}
+			skillsPath := filepath.Join(resolvedRoot, name, "skills")
+			if st, err := os.Stat(skillsPath); err == nil && st.IsDir() {
+				agent := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(name, ".")))
+				if agent != "" {
+					add(agent, skillsPath, name+"/skills", true)
+				}
+			}
+		}
+	}
+
+	// 3. Check direct `skills/` child (when user selected an agent folder like `.codebuddy`).
+	directSkills := filepath.Join(resolvedRoot, "skills")
+	if st, err := os.Stat(directSkills); err == nil && st.IsDir() {
+		add(FolderLabel(resolvedRoot), directSkills, "skills", true)
+	}
+
+	return found
+}
+
 // EnsureDefaults adds built-in and auto-discovered directories missing from
 // the configuration, skipping any path that overlaps RepoSource.
 func EnsureDefaults(config *skills.Config, projects []skills.Project, env Env) []skills.AgentDirectory {

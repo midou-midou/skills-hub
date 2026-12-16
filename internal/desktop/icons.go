@@ -79,4 +79,44 @@ var (
 	iconShield = lucideIcon(
 		`<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>`,
 	)
+	iconList = lucideIcon(
+		`<line x1="8" y1="6" x2="21" y2="6"/>` +
+			`<line x1="8" y1="12" x2="21" y2="12"/>` +
+			`<line x1="8" y1="18" x2="21" y2="18"/>` +
+			`<line x1="3" y1="6" x2="3.01" y2="6"/>` +
+			`<line x1="3" y1="12" x2="3.01" y2="12"/>` +
+			`<line x1="3" y1="18" x2="3.01" y2="18"/>`,
+	)
+	iconGrid = lucideIcon(
+		`<rect x="3" y="3" width="7" height="7" rx="1"/>` +
+			`<rect x="14" y="3" width="7" height="7" rx="1"/>` +
+			`<rect x="14" y="14" width="7" height="7" rx="1"/>` +
+			`<rect x="3" y="14" width="7" height="7" rx="1"/>`,
+	)
+	iconEdit = lucideIcon(
+		`<path d="M12 20h9"/>` +
+			`<path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>`,
+	)
+	iconRename = lucideIcon(
+		`<path d="M4 7V4h16v3"/>` +
+			`<path d="M9 20h6"/>` +
+			`<path d="M12 4v16"/>`,
+	)
+	iconUpload = lucideIcon(
+		`<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>` +
+			`<polyline points="17 8 12 3 7 8"/>` +
+			`<line x1="12" y1="3" x2="12" y2="15"/>`,
+	)
+	iconUnlink = lucideIcon(
+		`<path d="M18.84 12.25l1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"/>` +
+			`<path d="M5.17 11.75l-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"/>` +
+			`<line x1="8" y1="2" x2="8" y2="5"/>` +
+			`<line x1="2" y1="8" x2="5" y2="8"/>` +
+			`<line x1="16" y1="19" x2="16" y2="22"/>` +
+			`<line x1="19" y1="16" x2="22" y2="16"/>`,
+	)
+	iconTrash = lucideIcon(
+		`<polyline points="3 6 5 6 21 6"/>` +
+			`<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>`,
+	)
 )

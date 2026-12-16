@@ -286,6 +286,23 @@ func TestAutoDiscoverIfEmptyOnStartup(t *testing.T) {
 	}
 }
 
+func TestBottomLiquidGlassNoticesRender(t *testing.T) {
+	app := newTestApp(t)
+	output := t.TempDir()
+	app.mu.Lock()
+	app.tab = 0
+	app.busy = true
+	app.progress = Progress{Running: true, Title: "同步中"}
+	app.notices = []Notice{
+		{ID: 1, Level: NoticeInfo, Title: "普通提示", Message: "所有技能均已是最新状态"},
+		{ID: 2, Level: NoticeSuccess, Title: "一键同步技能完成", Message: "成功 2 项"},
+		{ID: 3, Level: NoticeWarning, Title: "部分目标存在冲突", Message: "1 项需要确认"},
+		{ID: 4, Level: NoticeError, Title: "同步失败", Message: "目标目录无写入权限"},
+	}
+	app.mu.Unlock()
+	renderTo(t, app, filepath.Join(output, "notices-liquid-glass.png"))
+}
+
 func renderTo(t *testing.T, app *App, path string) {
 	t.Helper()
 	image := ui.Render(app.view, 1366, 900, 1)

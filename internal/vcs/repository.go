@@ -197,3 +197,15 @@ func (r Repository) Update(parent context.Context) error {
 		return &Error{Code: NoRemote, Op: "update", Err: errors.New("plain directory")}
 	}
 }
+
+// Status returns a concise working-tree status summary for Git or SVN repositories.
+func (r Repository) Status(ctx context.Context) (string, error) {
+	switch r.Kind {
+	case Git:
+		return r.run(ctx, "status", "--short", "--branch")
+	case SVN:
+		return r.run(ctx, "status", "--non-interactive")
+	default:
+		return "", nil
+	}
+}
