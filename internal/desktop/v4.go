@@ -12,7 +12,6 @@ import (
 var processorSVG []byte
 
 var v4Processor = ui.MustParseSVG(processorSVG)
-var v4Logo = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="#3056da"><path d="M18 1 35 10 18 19 1 10Z"/><path fill="#19a995" d="M1 18l5-3 12 6.4L30 15l5 3-17 9Z"/><path d="M1 26l5-3 12 6.4L30 23l5 3-17 9Z"/></svg>`))
 
 func v4Theme() Theme {
 	t := LightTheme()

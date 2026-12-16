@@ -4,12 +4,8 @@
 package desktop
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"log"
 	"os"
 	"os/signal"
@@ -214,6 +210,9 @@ func Run() {
 			StateKey:  "main",
 			Content:   ui.View(app.view),
 		})
+		if err := window.SetIcon(logoPNG(128)); err != nil {
+			log.Printf("set window icon: %v", err)
+		}
 		app.hideWindow = window.Close
 		open := func() {
 			app.mu.Lock()
@@ -226,7 +225,7 @@ func Run() {
 			{Label: "打开 Skills Hub", Click: func(*mygo.MenuItem, *mygo.Window) { open() }},
 			{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { requestQuit() }},
 		})
-		tray, trayErr := mygo.NewTray(mygo.TrayOptions{ID: "skills-hub", Title: "Skills Hub", ToolTip: "Skills Hub", Icon: trayIcon(), Menu: menu})
+		tray, trayErr := mygo.NewTray(mygo.TrayOptions{ID: "skills-hub", Title: "Skills Hub", ToolTip: "Skills Hub", Icon: logoPNG(32), Menu: menu})
 		if trayErr == nil {
 			trayMu.Lock()
 			trayRef = tray
@@ -250,22 +249,6 @@ func Run() {
 	if runErr != nil {
 		log.Print(runErr)
 	}
-}
-
-func trayIcon() []byte {
-	icon := image.NewRGBA(image.Rect(0, 0, 24, 24))
-	for y := 4; y < 20; y++ {
-		for x := 4; x < 20; x++ {
-			if x >= 9 && x <= 14 && (y == 8 || y == 12 || y == 16) {
-				icon.Set(x, y, color.White)
-			} else {
-				icon.Set(x, y, color.RGBA{R: 62, G: 88, B: 165, A: 255})
-			}
-		}
-	}
-	var encoded bytes.Buffer
-	_ = png.Encode(&encoded, icon)
-	return encoded.Bytes()
 }
 
 func (a *App) view(c *ui.Context) {
@@ -661,7 +644,7 @@ func (a *App) renderSidebar(c *ui.Context) {
 		}
 		ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).PaddingX(15).Gap(5).Children(func() {
 			ui.Row(c).Height(70).PaddingX(10).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Image(c, v4Logo).Size(33, 36)
+				ui.Image(c, appLogo).Size(36, 36)
 				ui.Text(c, "Skills Hub").FontSize(21).FontWeight(700).TextColor(t.Text)
 			})
 			ui.Row(c).Height(48).PaddingX(15).AlignItems(ui.End).Children(func() { SubtleText(c, t, "工作区") })
