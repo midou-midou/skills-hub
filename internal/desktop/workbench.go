@@ -170,7 +170,7 @@ func (a *App) renderLibrary(c *ui.Context) {
 				label = "保存选择"
 			}
 		}
-		if ShadButtonIcon(c, t, iconSync, label, "primary").Clicked() && !a.busy {
+		if ShadButtonIcon(c, t, iconSync, label, "sync").Clicked() && !a.busy {
 			if changed {
 				ids := make([]string, 0, total)
 				for _, skill := range a.skills {
@@ -375,7 +375,7 @@ func (a *App) renderRuntime(c *ui.Context) {
 							MutedText(c, t, "下次同步 "+p.LastBackgroundSync.Add(skills.LocalSyncInterval).Local().Format("15:04"))
 						}
 					}
-					if a.svc.HasStore() && ShadButtonSm(c, t, "立即同步", "ghost").Clicked() {
+					if a.svc.HasStore() && ShadButtonSm(c, t, "立即同步", "sync").Clicked() {
 						a.syncAllLocked()
 					}
 				})

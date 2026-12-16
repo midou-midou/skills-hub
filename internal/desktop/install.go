@@ -28,7 +28,7 @@ func (a *App) renderInstall(c *ui.Context) {
 			if ShadButton(c, t, "刷新预览", "secondary").Clicked() {
 				a.refreshInstallPreviewLocked()
 			}
-			if ShadButtonIcon(c, t, iconInstall, "保存同步选择", "primary").Clicked() {
+			if ShadButtonIcon(c, t, iconInstall, "保存同步选择", "sync").Clicked() {
 				a.executeInstallLocked()
 			}
 		})

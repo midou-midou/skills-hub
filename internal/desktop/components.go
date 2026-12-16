@@ -149,9 +149,11 @@ func shadButton(c *ui.Context, theme Theme, label, variant string, icon *ui.SVG,
 		hoverBg = theme.AccentHover
 		pressedBg = theme.AccentPressed
 		fg = theme.AccentFg
+	case "sync":
+		bg, hoverBg, pressedBg, fg = theme.Success, ui.RGB(0, 96, 85), ui.RGB(0, 76, 68), ui.RGB(255, 255, 255)
 	case "outline":
-		bg, hoverBg, pressedBg, fg = theme.Card, theme.Muted, theme.SurfacePressed, theme.Text
-		btn = btn.Border(1, theme.BorderInput)
+		bg, hoverBg, pressedBg, fg = ui.RGB(248, 245, 255), ui.RGB(238, 231, 255), ui.RGB(226, 215, 255), ui.RGB(101, 61, 183)
+		btn = btn.Border(1, ui.RGB(215, 201, 249))
 	case "danger":
 		bg, hoverBg, pressedBg, fg = ui.Transparent, theme.DangerSoft, theme.DangerSoft, theme.Danger
 	case "secondary":

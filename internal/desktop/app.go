@@ -643,13 +643,23 @@ type navItem struct {
 
 func (a *App) renderSidebar(c *ui.Context) {
 	t := a.theme
-	ui.Column(c).
-		Width(239).
-		FillHeight().
-		PaddingX(15).
-		Gap(5).
-		Background(t.Sidebar).
-		Children(func() {
+	rail := ui.Column(c).Width(239).FillHeight().Clip().
+		Gradient(ui.RGB(211, 226, 255), ui.RGB(225, 218, 250), 160)
+	rail.Children(func() {
+		ui.Box(c).Absolute().Left(-65).Top(98).Size(210, 230).Radius(105).Background(ui.RGB(115, 222, 225)).Blur(36)
+		ui.Box(c).Absolute().Right(-54).Bottom(105).Size(210, 240).Radius(105).Background(ui.RGB(168, 161, 255)).Blur(38)
+		glass := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+			Background(ui.RGBA(255, 255, 255, .59)).Border(1, ui.RGBA(255, 255, 255, .8))
+
+		x, y, over := glass.PointerPosition()
+		spot := ui.Box(c).Absolute()
+		if over {
+			spot.Left(x-128).Top(y-128).Size(256, 256).
+				RadialGradient(ui.RadialGradient{Radius: 128, Stops: []ui.GradientStop{
+					{Color: ui.RGBA(255, 255, 255, .97)}, {Color: ui.RGBA(255, 255, 255, 0), At: 1},
+				}})
+		}
+		ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).PaddingX(15).Gap(5).Children(func() {
 			ui.Row(c).Height(70).PaddingX(10).Gap(10).AlignItems(ui.Center).Children(func() {
 				ui.Image(c, v4Logo).Size(33, 36)
 				ui.Text(c, "Skills Hub").FontSize(21).FontWeight(700).TextColor(t.Text)
@@ -661,7 +671,7 @@ func (a *App) renderSidebar(c *ui.Context) {
 			ui.Row(c).Height(42).PaddingX(15).AlignItems(ui.End).Children(func() { SubtleText(c, t, "配置") })
 			a.renderNavItem(c, navItem{5, iconSettings})
 			ui.Spacer(c).Grow(1)
-			ui.Image(c, v4Landscape).Width(209).Height(176)
+			ui.Image(c, v4Processor).Width(209).Height(176)
 			DividerThemed(c, t)
 			ui.Row(c).Height(76).Gap(10).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(8, 8).Radius(4).Background(t.Success)
@@ -679,6 +689,7 @@ func (a *App) renderSidebar(c *ui.Context) {
 			})
 
 		})
+	})
 }
 
 func (a *App) renderNavItem(c *ui.Context, item navItem) {
@@ -699,12 +710,12 @@ func (a *App) renderNavItem(c *ui.Context, item navItem) {
 	iconColor := t.TextSubtle
 	weight := 500
 	if active {
-		bg = t.AccentSoft
+		bg = ui.RGBA(255, 255, 255, .74)
 		fg = t.Accent
 		iconColor = t.Accent
 		weight = 600
 	} else if btn.Hovered() {
-		bg = t.Muted
+		bg = ui.RGBA(255, 255, 255, .47)
 		fg = t.Text
 		iconColor = t.Text
 	}

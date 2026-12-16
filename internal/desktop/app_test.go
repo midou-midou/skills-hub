@@ -101,6 +101,29 @@ func TestBuiltinSolidColorPresets(t *testing.T) {
 	}
 }
 
+func TestSidebarSpotlightAndNavigation(t *testing.T) {
+	app := newTestApp(t)
+	view := ui.NewTester(app.view, 1366, 900)
+	view.Move(400, 450)
+	base := view.Image().RGBAAt(110, 450)
+	view.Move(110, 450)
+	if view.Image().RGBAAt(110, 450) == base {
+		t.Fatal("sidebar did not light up under pointer")
+	}
+	view.Move(110, 600)
+	if view.Image().RGBAAt(110, 450) != base {
+		t.Fatal("spotlight did not follow pointer")
+	}
+	target, ok := view.Find(tabTitle(3))
+	if !ok {
+		t.Fatal("missing sync navigation")
+	}
+	view.ClickAt(target.X+5, target.Y+5)
+	if app.tab != 3 {
+		t.Fatal("sidebar navigation did not switch tabs")
+	}
+}
+
 func TestViewRendersEveryTab(t *testing.T) {
 	app := newTestApp(t)
 	output := os.Getenv("SKILLS_HUB_RENDER_DIR")

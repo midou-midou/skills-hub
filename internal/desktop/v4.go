@@ -8,33 +8,33 @@ import (
 	"slices"
 )
 
-//go:embed landscape.svg
-var landscapeSVG []byte
+//go:embed processor.svg
+var processorSVG []byte
 
-var v4Landscape = ui.MustParseSVG(landscapeSVG)
-var v4Logo = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="#167455"><path d="M18 1 35 10 18 19 1 10Z"/><path fill="#44a37b" d="M1 18l5-3 12 6.4L30 15l5 3-17 9Z"/><path d="M1 26l5-3 12 6.4L30 23l5 3-17 9Z"/></svg>`))
+var v4Processor = ui.MustParseSVG(processorSVG)
+var v4Logo = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="#3056da"><path d="M18 1 35 10 18 19 1 10Z"/><path fill="#19a995" d="M1 18l5-3 12 6.4L30 15l5 3-17 9Z"/><path d="M1 26l5-3 12 6.4L30 23l5 3-17 9Z"/></svg>`))
 
 func v4Theme() Theme {
 	t := LightTheme()
 	t.Background = ui.RGB(255, 255, 255)
-	t.Sidebar = ui.RGB(244, 247, 245)
-	t.Card2 = ui.RGB(247, 249, 248)
-	t.Muted = ui.RGB(241, 243, 242)
-	t.Border = ui.RGB(227, 232, 229)
-	t.Line = ui.RGB(237, 240, 238)
-	t.BorderInput = ui.RGB(220, 226, 222)
-	t.Text = ui.RGB(33, 44, 41)
-	t.TextMuted = ui.RGB(101, 113, 108)
-	t.TextSubtle = ui.RGB(116, 128, 124)
-	t.Accent = ui.RGB(20, 116, 87)
-	t.AccentHover = ui.RGB(14, 100, 75)
-	t.AccentPressed = t.AccentHover
-	t.AccentSoft = ui.RGB(220, 238, 229)
-	t.AccentBorder = ui.RGB(199, 228, 214)
+	t.Sidebar = ui.RGB(242, 245, 252)
+	t.Card2 = ui.RGB(248, 249, 253)
+	t.Muted = ui.RGB(239, 242, 250)
+	t.Border = ui.RGB(222, 227, 239)
+	t.Line = ui.RGB(233, 237, 246)
+	t.BorderInput = ui.RGB(208, 216, 232)
+	t.Text = ui.RGB(25, 35, 60)
+	t.TextMuted = ui.RGB(75, 89, 116)
+	t.TextSubtle = ui.RGB(91, 106, 134)
+	t.Accent = ui.RGB(45, 83, 215)
+	t.AccentHover = ui.RGB(34, 66, 183)
+	t.AccentPressed = ui.RGB(27, 49, 148)
+	t.AccentSoft = ui.RGB(226, 234, 255)
+	t.AccentBorder = ui.RGB(188, 205, 255)
 	t.Selection = t.AccentSoft
-	t.Success, t.SuccessSoft = ui.RGB(22, 116, 80), ui.RGB(232, 246, 238)
+	t.Success, t.SuccessSoft = ui.RGB(0, 117, 102), ui.RGB(232, 246, 238)
 	t.Warning, t.WarningSoft = ui.RGB(169, 101, 16), ui.RGB(255, 244, 223)
-	t.Danger, t.DangerSoft = ui.RGB(189, 69, 59), ui.RGB(254, 238, 236)
+	t.Danger, t.DangerSoft = ui.RGB(194, 49, 73), ui.RGB(254, 238, 236)
 	return t
 }
 

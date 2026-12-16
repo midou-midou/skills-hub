@@ -254,7 +254,7 @@ func (a *App) renderEditor(c *ui.Context) {
 				a.editMode = 0
 				a.editMessage = ""
 			}
-			if !a.editConflict && a.editMode != 1 && slices.Contains(a.svc.Profile().SelectedSkillIDs, a.selected) && ShadButton(c, t, "保存并同步", "primary").Clicked() {
+			if !a.editConflict && a.editMode != 1 && slices.Contains(a.svc.Profile().SelectedSkillIDs, a.selected) && ShadButton(c, t, "保存并同步", "sync").Clicked() {
 				a.saveEditorLocked(true)
 			}
 			label := "保存"
@@ -453,7 +453,7 @@ func (a *App) renderDirectories(c *ui.Context) {
 								}
 							}
 							ui.Spacer(c).Grow(1)
-							if !a.busy && a.svc.HasStore() && ShadButton(c, t, "添加并同步", "primary").Clicked() {
+							if !a.busy && a.svc.HasStore() && ShadButton(c, t, "添加并同步", "sync").Clicked() {
 								agent, path, scope, projectName := a.customAgent, a.customPath, a.customScope, a.customProject
 								a.startJobLocked("添加目录", func() ([]skills.Result, error) {
 									config := a.svc.Config()

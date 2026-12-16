@@ -35,7 +35,7 @@ func (a *App) renderSync(c *ui.Context) {
 					return checkResults(checks), nil
 				}, nil)
 			}
-			if ShadButtonIcon(c, t, iconSync, "同步全部", "primary").Clicked() {
+			if ShadButtonIcon(c, t, iconSync, "同步全部", "sync").Clicked() {
 				a.syncAllLocked()
 			}
 		})
