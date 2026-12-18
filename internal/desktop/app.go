@@ -71,11 +71,14 @@ type App struct {
 	installations []skills.Installation
 	checks        []skills.CheckResult
 
-	query       string
-	agentFilter string
-	scopeFilter int
-	stateFilter string
-	libraryView int
+	query         string
+	agentFilter   string
+	dirFilter     string
+	scopeFilter   int
+	stateFilter   string
+	libraryView   int
+	dirDetailOpen bool
+	dirDetailID   string
 
 	detailTab  int
 	detailOpen bool
@@ -491,6 +494,7 @@ func (a *App) render(c *ui.Context) {
 		})
 	})
 	a.renderV4Detail(c)
+	a.renderDirectoryDetailDrawer(c)
 	a.renderV4SkillActions(c)
 	a.renderModals(c)
 	a.renderBottomNotices(c)
@@ -701,6 +705,9 @@ func (a *App) renderNavItem(c *ui.Context, item navItem) {
 		if item.tab != 0 {
 			a.detailOpen = false
 			a.editMode = 0
+		}
+		if item.tab != 3 {
+			a.dirDetailOpen = false
 		}
 	}
 }

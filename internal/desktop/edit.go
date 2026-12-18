@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -41,7 +42,11 @@ func (a *App) renderRenameModal(c *ui.Context) {
 				a.renameOpen = false
 			}
 			if ShadButton(c, t, "确认重命名", "primary").Clicked() {
-				name := a.renameValue
+				name := strings.TrimSpace(a.renameValue)
+				if name == "" {
+					a.pushNoticeLocked(NoticeWarning, "请输入新的技能名称", "名称不能为空", nil)
+					return
+				}
 				a.startJobLocked("改名", func() ([]skills.Result, error) {
 					return a.svc.Rename(skill.ID, name, false), nil
 				}, nil)

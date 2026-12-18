@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -54,33 +55,76 @@ func (a *App) renderLibrary(c *ui.Context) {
 	t := a.theme
 	if !a.svc.HasStore() {
 		ui.Column(c).Grow(1).FillWidth().Center().Gap(12).Children(func() {
-			EmptyState(c, t, "尚未选择技能库", "")
-			if ShadButton(c, t, "选择本地文件夹", "primary").Clicked() {
-				a.pickSource()
+			if a.config.RepoSource != "" && a.svc.StoreError() != nil {
+				EmptyState(c, t, "技能仓库目录不可用", "原路径："+a.config.RepoSource)
+				ShadAlert(c, t, "无法读取已配置的技能仓库", a.svc.StoreError().Error(), "danger")
+				if ShadButton(c, t, "重新选择目录", "primary").Clicked() {
+					a.pickSource()
+				}
+			} else {
+				EmptyState(c, t, "尚未选择技能库", "")
+				if ShadButton(c, t, "选择本地文件夹", "primary").Clicked() {
+					a.pickSource()
+				}
 			}
 		})
 		return
 	}
 	profile := a.svc.Profile()
 	saved := profile.SelectedSkillIDs
+
+	// Build directory filter options.
+	dirOptions := []string{"全部目录"}
+	dirOptionToID := map[string]string{"全部目录": ""}
+	dirSelectedLabel := "全部目录"
+	for _, d := range a.config.Directories {
+		label := a.directoryFilterLabelLocked(d)
+		dirOptions = append(dirOptions, label)
+		dirOptionToID[label] = d.ID
+		if a.dirFilter == d.ID {
+			dirSelectedLabel = label
+		}
+	}
+	if a.dirFilter != "" && dirSelectedLabel == "全部目录" {
+		a.dirFilter = ""
+	}
+
 	var visible []skills.Skill
 	counts := map[string]int{}
-	filterOrder := []string{"全部", "已同步", "未同步"}
-	activeFilter := a.stateFilter
-	if !slices.Contains(filterOrder, activeFilter) {
-		activeFilter = "全部"
-	}
 	for _, skill := range a.skills {
 		isSaved := slices.Contains(saved, skill.ID)
 		if !strings.Contains(strings.ToLower(skill.Name+" "+skill.Description), strings.ToLower(strings.TrimSpace(a.query))) {
 			continue
 		}
-		syncLabel, _ := a.skillSyncBadgeLocked(skill, isSaved)
-		filters := []string{"全部", syncLabel}
-		for _, filter := range filters {
-			counts[filter]++
+		if !a.skillMatchesDirFilterLocked(skill, isSaved) {
+			continue
 		}
-		if slices.Contains(filters, activeFilter) {
+		summary := a.skillRelationSummaryLocked(skill, isSaved)
+		_, _, bucket := a.skillSyncStatusLocked(skill, isSaved, summary)
+		counts["全部"]++
+		counts[bucket]++
+	}
+
+	filterOrder := []string{"全部", "已同步", "未同步"}
+	if counts["异常"] > 0 {
+		filterOrder = []string{"全部", "已同步", "异常", "未同步"}
+	}
+	activeFilter := a.stateFilter
+	if !slices.Contains(filterOrder, activeFilter) {
+		activeFilter = "全部"
+	}
+
+	for _, skill := range a.skills {
+		isSaved := slices.Contains(saved, skill.ID)
+		if !strings.Contains(strings.ToLower(skill.Name+" "+skill.Description), strings.ToLower(strings.TrimSpace(a.query))) {
+			continue
+		}
+		if !a.skillMatchesDirFilterLocked(skill, isSaved) {
+			continue
+		}
+		summary := a.skillRelationSummaryLocked(skill, isSaved)
+		_, _, bucket := a.skillSyncStatusLocked(skill, isSaved, summary)
+		if activeFilter == "全部" || bucket == activeFilter {
 			visible = append(visible, skill)
 		}
 	}
@@ -93,8 +137,24 @@ func (a *App) renderLibrary(c *ui.Context) {
 			a.detailOpen = true
 		}
 	})
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
-		ui.SearchField(c, &a.query).Width(270).Placeholder("搜索名称或描述")
+	if a.config.RepoSource != "" {
+		if info, err := os.Stat(a.config.RepoSource); err != nil || !info.IsDir() {
+			ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+					ShadAlert(c, t, "源仓库目录不可用", "目录已被删除或无法访问："+a.config.RepoSource+"。请恢复原目录或重新选择。", "danger")
+				})
+				if ShadButton(c, t, "重新选择目录", "outline").Clicked() && !a.busy {
+					a.pickSource()
+				}
+			})
+		}
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.SearchField(c, &a.query).Width(250).Placeholder("搜索名称或描述")
+		if len(dirOptions) > 1 {
+			ui.Select(c, &dirSelectedLabel, dirOptions).Width(190)
+			a.dirFilter = dirOptionToID[dirSelectedLabel]
+		}
 		ui.Spacer(c).Grow(1)
 		for _, filter := range filterOrder {
 			style := "ghost"
@@ -135,7 +195,7 @@ func (a *App) renderLibrary(c *ui.Context) {
 	})
 }
 
-var v4ColumnWidths = []float32{104, 120}
+var v4ColumnWidths = []float32{210, 112, 112}
 
 func (a *App) renderLibraryViewToggle(c *ui.Context) {
 	t := a.theme
@@ -182,14 +242,6 @@ func (a *App) renderLibraryViewToggle(c *ui.Context) {
 		})
 }
 
-func (a *App) skillSyncBadgeLocked(skill skills.Skill, saved bool) (string, string) {
-	state, _ := a.skillStateLocked(skill)
-	if saved && state == "已同步" {
-		return "已同步", "success"
-	}
-	return "未同步", "warning"
-}
-
 func (a *App) skillLastSyncedLocked(skill skills.Skill) string {
 	if version, ok := a.svc.Version(skill.ID); ok && !version.SyncedAt.IsZero() {
 		return version.SyncedAt.Local().Format("01-02 15:04")
@@ -210,7 +262,7 @@ func (a *App) renderLibraryListView(c *ui.Context, visible []skills.Skill, saved
 	ui.Column(c).Grow(1).FillWidth().Children(func() {
 		ui.Row(c).FillWidth().Height(40).PaddingX(12).Gap(16).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "技能名称").Grow(1).MinWidth(0).TextColor(t.TextMuted).FontSize(12).FontWeight(500)
-			for i, label := range []string{"同步状态", "最近同步"} {
+			for i, label := range []string{"同步目录", "同步状态", "最近同步"} {
 				ui.Text(c, label).Width(v4ColumnWidths[i]).Shrink(0).TextColor(t.TextMuted).FontSize(12).FontWeight(500)
 			}
 			ui.Box(c).Width(32).Shrink(0)
@@ -232,7 +284,8 @@ func (a *App) renderLibraryListView(c *ui.Context, visible []skills.Skill, saved
 
 func (a *App) renderV4Skill(c *ui.Context, skill skills.Skill, saved bool) {
 	t := a.theme
-	state, variant := a.skillSyncBadgeLocked(skill, saved)
+	summary := a.skillRelationSummaryLocked(skill, saved)
+	state, variant, _ := a.skillSyncStatusLocked(skill, saved, summary)
 	last := a.skillLastSyncedLocked(skill)
 
 	rowContainer := ui.Row(c).FillWidth().PaddingX(12).PaddingY(14).Gap(16).AlignItems(ui.Center)
@@ -261,10 +314,13 @@ func (a *App) renderV4Skill(c *ui.Context, skill skills.Skill, saved bool) {
 				}
 			})
 		})
-		ui.Row(c).Width(v4ColumnWidths[0]).Shrink(0).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Width(v4ColumnWidths[0]).Shrink(0).AlignItems(ui.Center).Clip().Children(func() {
+			a.renderSkillDirectoryChips(c, skill, summary, 2)
+		})
+		ui.Row(c).Width(v4ColumnWidths[1]).Shrink(0).AlignItems(ui.Center).Children(func() {
 			StatusBadge(c, t, state, variant)
 		})
-		MutedText(c, t, last).Width(v4ColumnWidths[1]).Shrink(0)
+		MutedText(c, t, last).Width(v4ColumnWidths[2]).Shrink(0)
 		ui.Row(c).Width(32).Shrink(0).Center().Children(func() {
 			more := ShadButtonSm(c, t, "⋯", "ghost")
 			if !a.detailOpen && more.Clicked() {
@@ -307,7 +363,8 @@ func (a *App) renderLibraryCardView(c *ui.Context, visible []skills.Skill, saved
 
 func (a *App) renderV4SkillCard(c *ui.Context, skill skills.Skill, saved bool) {
 	t := a.theme
-	state, variant := a.skillSyncBadgeLocked(skill, saved)
+	summary := a.skillRelationSummaryLocked(skill, saved)
+	state, variant, _ := a.skillSyncStatusLocked(skill, saved, summary)
 	last := a.skillLastSyncedLocked(skill)
 
 	card := ui.Column(c).
@@ -374,6 +431,10 @@ func (a *App) renderV4SkillCard(c *ui.Context, skill skills.Skill, saved bool) {
 		if bodyBtn.Clicked() {
 			openDetail = true
 		}
+
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Clip().Children(func() {
+			a.renderSkillDirectoryChips(c, skill, summary, 3)
+		})
 
 		DividerThemed(c, t)
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
@@ -456,7 +517,12 @@ func (a *App) renderWorkbenchDetail(c *ui.Context) {
 			attachments++
 		}
 	}
-	installs := a.installationsForLocked(skill.ID)
+	isSaved := slices.Contains(a.svc.Profile().SelectedSkillIDs, skill.ID)
+	summary := a.skillRelationSummaryLocked(skill, isSaved)
+	syncTabLabel := fmt.Sprintf("同步目录 · %d", summary.LinkedCount)
+	if summary.EnabledCount > 0 {
+		syncTabLabel = fmt.Sprintf("同步目录 · %d/%d", summary.HealthyCount, summary.EnabledCount)
+	}
 
 	tabs := []struct {
 		id    int
@@ -464,7 +530,7 @@ func (a *App) renderWorkbenchDetail(c *ui.Context) {
 	}{
 		{0, "内容"},
 		{1, fmt.Sprintf("附属文件 · %d", attachments)},
-		{2, fmt.Sprintf("同步目录 · %d", len(installs))},
+		{2, syncTabLabel},
 	}
 
 	ui.Row(c).FillWidth().PaddingX(24).Height(44).Gap(6).AlignItems(ui.Center).Background(t.Card2).Children(func() {
@@ -594,60 +660,90 @@ func (a *App) renderDetailFiles(c *ui.Context, skill skills.Skill) {
 func (a *App) renderDetailSyncTargets(c *ui.Context, skill skills.Skill) {
 	t := a.theme
 	profile := a.svc.Profile()
-	installs := a.installationsForLocked(skill.ID)
-	var pendingTargets []skills.Target
-	if slices.Contains(profile.SelectedSkillIDs, skill.ID) {
-		for _, target := range a.targets {
-			if !slices.Contains(profile.EligibleTargetIDs, target.ID) || slices.ContainsFunc(installs, func(record skills.Installation) bool { return record.TargetID == target.ID }) {
-				continue
-			}
-			pendingTargets = append(pendingTargets, target)
+	isSaved := slices.Contains(profile.SelectedSkillIDs, skill.ID)
+	summary := a.skillRelationSummaryLocked(skill, isSaved)
+
+	var enabledLinks, disabledLinks []skillTargetLink
+	for _, link := range summary.Links {
+		if link.Enabled {
+			enabledLinks = append(enabledLinks, link)
+		} else {
+			disabledLinks = append(disabledLinks, link)
 		}
 	}
-	if len(installs) == 0 && len(pendingTargets) == 0 {
-		EmptyState(c, t, "尚未关联同步目录", "点击技能库底部的「一键同步技能」将同步至已授权目录。")
+
+	if len(summary.Links) == 0 {
+		EmptyState(c, t, "尚未配置同步目录", "前往「同步目录」添加并开启 Agent 目录后，将在此展示关联状态。")
 		return
 	}
-	ui.Column(c).FillWidth().Children(func() {
-		for _, record := range installs {
-			ui.Row(c).FillWidth().PaddingX(10).PaddingY(12).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-					ui.Text(c, record.Agent).FontSize(FontSizeS).FontWeight(600).TextColor(t.Text)
-					SubtleText(c, t, record.LinkPath).MaxLines(1)
+
+	renderLinkRow := func(link skillTargetLink, muted bool) {
+		ui.Row(c).FillWidth().PaddingX(10).PaddingY(12).Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					nameColor := t.Text
+					if muted {
+						nameColor = t.TextMuted
+					}
+					ui.Text(c, link.Directory.Agent).FontSize(FontSizeS).FontWeight(600).TextColor(nameColor)
+					OutlineTag(c, t, link.ScopeLabel)
+					if link.Installation != nil && link.Installation.VerifiedRevision != nil {
+						OutlineTag(c, t, fmt.Sprintf("v%d", *link.Installation.VerifiedRevision))
+					}
 				})
-				ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-					StatusBadge(c, t, installStateText(record.State), installStateColor(record.State))
-				})
-				if record.State != skills.InstallHealthy && slices.Contains(profile.SelectedSkillIDs, skill.ID) &&
-					slices.Contains(profile.EligibleTargetIDs, record.TargetID) && ShadButtonSm(c, t, "重试", "outline").Clicked() {
-					a.startJobLocked("重试同步", func() ([]skills.Result, error) {
-						return syncResults(a.svc.SyncSelection(skills.SyncOptions{SkillIDs: []string{skill.ID}, TargetIDs: []string{record.TargetID}})), nil
-					}, nil)
+				SubtleText(c, t, link.LinkPath).MaxLines(1)
+				if link.ErrorDetail != "" {
+					ui.Text(c, link.ErrorDetail).FontSize(FontSizeXS).TextColor(t.Danger).MaxLines(2)
 				}
 			})
-			DividerThemed(c, t)
-		}
-		for _, target := range pendingTargets {
-			ui.Row(c).FillWidth().PaddingX(10).PaddingY(12).Gap(10).AlignItems(ui.Center).Children(func() {
-				path := target.LinkPath(skill.Name)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-					ui.Text(c, target.Agent).FontSize(FontSizeS).FontWeight(600).TextColor(t.Text)
-					SubtleText(c, t, path).MaxLines(1)
-				})
-				status := "未同步"
-				for _, result := range append(slices.Clone(profile.LastSourceResults), a.results...) {
-					if result.SkillID == skill.ID && result.TargetID == target.ID && !result.Status.Success() {
-						status = statusText(result.Status) + " · " + result.Message
+			ui.Row(c).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
+				StatusBadge(c, t, link.StatusLabel, link.StatusColor)
+				if (link.Status == "issue" || link.Status == "pending") && isSaved && link.Enabled && !a.busy {
+					targetID := link.Directory.ID
+					if ShadButtonSm(c, t, "重试", "outline").Clicked() {
+						a.startJobLocked("重试同步", func() ([]skills.Result, error) {
+							return syncResults(a.svc.SyncSelection(skills.SyncOptions{
+								SkillIDs:  []string{skill.ID},
+								TargetIDs: []string{targetID},
+							})), nil
+						}, func() {
+							a.checks = a.svc.Check(nil, nil)
+						})
 					}
 				}
-				MutedText(c, t, status).Shrink(0)
-				if ShadButtonSm(c, t, "重试", "outline").Clicked() {
-					a.startJobLocked("重试同步", func() ([]skills.Result, error) {
-						return syncResults(a.svc.SyncSelection(skills.SyncOptions{SkillIDs: []string{skill.ID}, TargetIDs: []string{target.ID}})), nil
-					}, nil)
+			})
+		})
+		DividerThemed(c, t)
+	}
+
+	ui.Column(c).FillWidth().Gap(16).Children(func() {
+		if len(enabledLinks) > 0 {
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+					ui.Text(c, fmt.Sprintf("已启用同步目录 (%d)", len(enabledLinks))).FontSize(FontSizeS).FontWeight(600).TextColor(t.Text)
+					ui.Spacer(c).Grow(1)
+					if ShadButtonSm(c, t, "管理目录 ›", "ghost").Clicked() {
+						a.detailOpen = false
+						a.tab = 3
+					}
+				})
+				DividerThemed(c, t)
+				for _, link := range enabledLinks {
+					renderLinkRow(link, false)
 				}
 			})
-			DividerThemed(c, t)
+		} else {
+			ShadAlert(c, t, "当前没有已开启同步的目录", "前往「同步目录」开启至少一个目录的同步开关即可自动关联。", "info")
+		}
+
+		if len(disabledLinks) > 0 {
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				SubtleText(c, t, fmt.Sprintf("未开启同步的目录 (%d)", len(disabledLinks)))
+				DividerThemed(c, t)
+				for _, link := range disabledLinks {
+					renderLinkRow(link, true)
+				}
+			})
 		}
 	})
 }

@@ -564,7 +564,8 @@ func (a *App) renderV4Detail(c *ui.Context) {
 			}
 
 			isSaved := slices.Contains(a.svc.Profile().SelectedSkillIDs, skill.ID)
-			syncLabel, syncVariant := a.skillSyncBadgeLocked(skill, isSaved)
+			summary := a.skillRelationSummaryLocked(skill, isSaved)
+			syncLabel, syncVariant, _ := a.skillSyncStatusLocked(skill, isSaved, summary)
 
 			ui.Column(c).FillWidth().PaddingX(24).PaddingTop(20).PaddingBottom(16).Gap(12).Background(t.Card).Children(func() {
 				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
@@ -587,6 +588,50 @@ func (a *App) renderV4Detail(c *ui.Context) {
 				})
 				if skill.Description != "" {
 					MutedText(c, t, skill.Description).LineHeight(1.5)
+				}
+				summaryBtn := ui.ButtonBase(c).
+					Cursor(ui.CursorPointer).
+					FillWidth().
+					Background(t.Card2).
+					Border(1, t.Border).
+					Radius(RadiusM).
+					PaddingX(10).
+					PaddingY(7).
+					Gap(8).
+					AlignItems(ui.Center)
+				if summaryBtn.Hovered() {
+					summaryBtn = summaryBtn.Background(t.SurfaceHover)
+				}
+				summaryBtn.Children(func() {
+					ui.Icon(c, iconFolder).Size(13, 13).TextColor(t.TextMuted).Shrink(0)
+					var summaryText string
+					switch {
+					case summary.EnabledCount == 0 && summary.LinkedCount == 0:
+						summaryText = "尚未配置或开启同步目录"
+					case summary.EnabledCount > 0:
+						summaryText = fmt.Sprintf("已同步 %d/%d 个启用目录", summary.HealthyCount, summary.EnabledCount)
+					default:
+						summaryText = fmt.Sprintf("已关联 %d 个目录", summary.LinkedCount)
+					}
+					ui.Text(c, summaryText).FontSize(FontSizeXS).FontWeight(500).TextColor(t.Text).Shrink(0)
+					if summary.IssueCount > 0 {
+						StatusBadge(c, t, fmt.Sprintf("%d 项异常", summary.IssueCount), "danger")
+					}
+					var names []string
+					for _, link := range summary.Links {
+						if link.Installation != nil || link.Enabled {
+							names = append(names, link.ChipLabel)
+						}
+					}
+					if len(names) > 0 {
+						SubtleText(c, t, strings.Join(names, " · ")).Grow(1).MinWidth(0).MaxLines(1)
+					} else {
+						ui.Spacer(c).Grow(1)
+					}
+					SubtleText(c, t, "查看详情 ›").Shrink(0)
+				})
+				if summaryBtn.Clicked() {
+					a.detailTab = 2
 				}
 				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).PaddingTop(2).Children(func() {
 					editTarget := a.detailPath
@@ -637,9 +682,11 @@ func (a *App) renderV4Directories(c *ui.Context) {
 	}
 	t := a.theme
 	p := a.svc.Profile()
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		v4Title(c, t, "同步目录")
-		ui.Spacer(c).Grow(1)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+			v4Title(c, t, "同步目录")
+			MutedText(c, t, "展示自动识别的 Agent 内置技能目录与手动添加的同步目录，开启同步后将自动关联技能。")
+		})
 		if ShadButton(c, t, "＋ 添加目录", "primary").Clicked() {
 			a.openAddDirectoryDrawerLocked()
 		}
@@ -666,19 +713,61 @@ func (a *App) renderV4Directories(c *ui.Context) {
 						}
 						enabled := a.directorySyncEnabledLocked(d, p)
 						wasEnabled := enabled
-						ui.Row(c).Key(d.ID).FillWidth().Height(58).Gap(13).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, iconFolder).Size(18, 18).TextColor(t.Text).Shrink(0)
-							ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-								ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-									ui.Text(c, d.Agent).FontWeight(600).TextColor(t.Text)
-									if d.Scope == skills.ProjectScope {
-										if proj, ok := a.config.ProjectByID(d.ProjectID); ok {
-											OutlineTag(c, t, proj.Name)
+						dirSummary := a.directoryRelationSummaryLocked(d)
+						ui.Row(c).Key(d.ID).FillWidth().Height(62).Gap(13).AlignItems(ui.Center).Children(func() {
+							infoBtn := ui.ButtonBase(c).
+								Grow(1).
+								MinWidth(0).
+								Shrink(1).
+								PaddingX(6).
+								PaddingY(6).
+								Radius(RadiusM).
+								Gap(13).
+								Justify(ui.Start).
+								AlignItems(ui.Center).
+								Cursor(ui.CursorPointer)
+							if infoBtn.Hovered() {
+								infoBtn = infoBtn.Background(t.SurfaceHover)
+							}
+							infoBtn.Children(func() {
+								ui.Icon(c, iconFolder).Size(18, 18).TextColor(t.Text).Shrink(0)
+								ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+									ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+										ui.Text(c, d.Agent).FontWeight(600).TextColor(t.Text)
+										if d.Scope == skills.ProjectScope {
+											if proj, ok := a.config.ProjectByID(d.ProjectID); ok {
+												OutlineTag(c, t, proj.Name)
+											}
 										}
-									}
+									})
+									MutedText(c, t, d.Path).MaxLines(1)
 								})
-								MutedText(c, t, d.Path).MaxLines(1)
+								if a.svc.HasStore() {
+									ui.Row(c).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
+										if dirSummary.IssueCount > 0 {
+											StatusBadge(c, t, fmt.Sprintf("%d 项异常", dirSummary.IssueCount), "danger")
+										}
+										if enabled {
+											if dirSummary.SelectedCount > 0 {
+												variant := "success"
+												if dirSummary.HealthyCount < dirSummary.SelectedCount {
+													variant = "info"
+												}
+												StatusBadge(c, t, fmt.Sprintf("已同步 %d/%d 项", dirSummary.HealthyCount, dirSummary.SelectedCount), variant)
+											} else {
+												StatusBadge(c, t, "0 项技能", "default")
+											}
+										} else if dirSummary.HealthyCount+dirSummary.IssueCount > 0 {
+											StatusBadge(c, t, fmt.Sprintf("残留 %d 项", dirSummary.HealthyCount+dirSummary.IssueCount), "warning")
+										}
+										SubtleText(c, t, "›")
+									})
+								}
 							})
+							if infoBtn.Clicked() {
+								a.dirDetailID = d.ID
+								a.dirDetailOpen = true
+							}
 							ui.Row(c).Shrink(0).Gap(8).AlignItems(ui.Center).Children(func() {
 								statusLabel := "不同步"
 								statusColor := t.TextMuted

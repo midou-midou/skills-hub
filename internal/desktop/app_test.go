@@ -303,6 +303,72 @@ func TestBottomLiquidGlassNoticesRender(t *testing.T) {
 	renderTo(t, app, filepath.Join(output, "notices-liquid-glass.png"))
 }
 
+func TestSkillDirectoryRelationsUI(t *testing.T) {
+	app := newTestApp(t)
+	skill, ok := app.svc.SkillByName("alpha")
+	if !ok {
+		t.Fatal("missing alpha skill")
+	}
+	if err := app.svc.SyncDefaultEligibility(); err != nil {
+		t.Fatalf("sync default eligibility: %v", err)
+	}
+	if _, err := app.svc.SetSyncSelection([]string{skill.ID}); err != nil {
+		t.Fatalf("set sync selection: %v", err)
+	}
+	app.mu.Lock()
+	app.reloadLocked()
+	app.checks = app.svc.Check(nil, nil)
+	app.tab = 0
+	app.libraryView = 0
+	app.mu.Unlock()
+
+	view := ui.NewTester(app.view, 1366, 900)
+	// Card view should show directory chip for synced skill.
+	chip, ok := view.Find("claude")
+	if !ok {
+		t.Fatal("expected claude directory chip in library card view")
+	}
+	// Clicking chip opens skill detail directly on 同步目录 tab (tab 2).
+	view.ClickAt(chip.X+5, chip.Y+5)
+	if !app.detailOpen || app.detailTab != 2 {
+		t.Fatalf("expected detail drawer open on tab 2, got open=%v tab=%d", app.detailOpen, app.detailTab)
+	}
+	if _, ok := view.Find("用户级"); !ok {
+		t.Fatal("expected scope tag 用户级 in skill detail sync tab")
+	}
+
+	// Switch to list view and verify column header + directory chips.
+	app.mu.Lock()
+	app.detailOpen = false
+	app.libraryView = 1
+	app.mu.Unlock()
+	view = ui.NewTester(app.view, 1366, 900)
+	if _, ok := view.Find("同步目录"); !ok {
+		t.Fatal("expected 同步目录 column header in library list view")
+	}
+
+	// Switch to 同步目录 tab and verify subtitle, count badge, and directory detail drawer.
+	app.mu.Lock()
+	app.tab = 3
+	app.mu.Unlock()
+	view = ui.NewTester(app.view, 1366, 900)
+	if _, ok := view.Find("展示自动识别的 Agent 内置技能目录与手动添加的同步目录，开启同步后将自动关联技能。"); !ok {
+		t.Fatal("expected optimized subtitle on directories page")
+	}
+	badge, ok := view.Find("已同步 1/1 项")
+	if !ok {
+		t.Fatal("expected synced skill count badge on directory row")
+	}
+	// Clicking directory row opens directory detail drawer.
+	view.ClickAt(badge.X+5, badge.Y+5)
+	if !app.dirDetailOpen {
+		t.Fatal("expected directory detail drawer to open")
+	}
+	if _, ok := view.Find("alpha"); !ok {
+		t.Fatal("expected linked skill alpha inside directory detail drawer")
+	}
+}
+
 func renderTo(t *testing.T, app *App, path string) {
 	t.Helper()
 	image := ui.Render(app.view, 1366, 900, 1)
